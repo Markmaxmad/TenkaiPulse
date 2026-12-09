@@ -1,0 +1,6 @@
+{
+  "name": "Tenkai Pulse",
+  "description": "Radar de estrenos de anime en tiempo real y guías de lectura manga sin spoilers ni relleno.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
