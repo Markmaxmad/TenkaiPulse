@@ -1,0 +1,92 @@
+{
+  "updatedAt": "2026-12-09T00:00:00.000Z",
+  "mangas": {
+    "9788411402132": {
+      "titulo": "Chainsaw Man",
+      "tomo": "Tomo 5",
+      "tiendas": {
+        "amazon": {
+          "precio": null,
+          "moneda": "MXN",
+          "url": null,
+          "disponible": false
+        },
+        "mercadolibre": {
+          "precio": null,
+          "moneda": "MXN",
+          "url": null,
+          "disponible": false
+        },
+        "buscalibre": {
+          "precio": null,
+          "moneda": "MXN",
+          "url": null,
+          "disponible": false
+        }
+      }
+    },
+    "9788419186843": {
+      "titulo": "Dandadan",
+      "tomo": "Tomo 9",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788467943481": {
+      "titulo": "Jujutsu Kaisen",
+      "tomo": "Tomo 16",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788467949766": {
+      "titulo": "Solo Leveling",
+      "tomo": "Tomo 8",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788411610773": {
+      "titulo": "One Piece",
+      "tomo": "Tomo 107",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788411013345": {
+      "titulo": "Sakamoto Days",
+      "tomo": "Tomo 5",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788419616531": {
+      "titulo": "Blue Lock",
+      "tomo": "Tomo 18",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    },
+    "9788467963878": {
+      "titulo": "Vinland Saga",
+      "tomo": "Tomo 15",
+      "tiendas": {
+        "amazon": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "mercadolibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false },
+        "buscalibre": { "precio": null, "moneda": "MXN", "url": null, "disponible": false }
+      }
+    }
+  }
+}

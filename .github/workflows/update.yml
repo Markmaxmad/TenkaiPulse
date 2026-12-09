@@ -1,0 +1,49 @@
+name: Actualizar Precios de Mangas
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Ejecutar actualizador de precios
+        env:
+          ML_SITE: MLM
+          BUSCALIBRE_BASE_URL: https://www.buscalibre.com.mx
+          AMAZON_ACCESS_KEY: ${{ secrets.AMAZON_ACCESS_KEY }}
+          AMAZON_SECRET_KEY: ${{ secrets.AMAZON_SECRET_KEY }}
+          AMAZON_PARTNER_TAG: ${{ secrets.AMAZON_PARTNER_TAG }}
+          AMAZON_HOST: ${{ secrets.AMAZON_HOST }}
+          AMAZON_REGION: ${{ secrets.AMAZON_REGION }}
+        run: python actualizar_precios.py
+
+      - name: Guardar cambios en mangas.json si hubo actualizaciones
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TARGET_FILE="public/mangas.json"
+          if [ ! -f "$TARGET_FILE" ]; then
+            TARGET_FILE="mangas.json"
+          fi
+          if git diff --quiet "$TARGET_FILE"; then
+            echo "Sin cambios en precios."
+          else
+            git add "$TARGET_FILE"
+            git commit -m "chore: actualizar precios de mangas $(date -u +'%Y-%m-%d')"
+            git push
+          fi
