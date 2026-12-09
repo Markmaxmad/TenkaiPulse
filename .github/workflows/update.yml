@@ -40,10 +40,11 @@ jobs:
           if [ ! -f "$TARGET_FILE" ]; then
             TARGET_FILE="mangas.json"
           fi
-          if git diff --quiet "$TARGET_FILE"; then
+          if git diff --quiet -- "$TARGET_FILE"; then
             echo "Sin cambios en precios."
           else
             git add "$TARGET_FILE"
             git commit -m "chore: actualizar precios de mangas $(date -u +'%Y-%m-%d')"
+            git pull --rebase --autostash origin HEAD || true
             git push
           fi

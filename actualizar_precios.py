@@ -324,33 +324,40 @@ def main() -> None:
     mangas: dict[str, Any] = db.get("mangas") or {}
 
     print(f"Actualizando {len(mangas)} ISBN(s) en {mangas_path}...")
+    any_updated = False
     for isbn, entry in mangas.items():
         tiendas = entry.setdefault("tiendas", {})
 
         ml = fetch_mercadolibre_by_isbn(isbn)
         if ml:
             tiendas["mercadolibre"] = ml
+            any_updated = True
 
         bl = fetch_buscalibre_by_isbn(isbn)
         if bl:
             tiendas["buscalibre"] = bl
+            any_updated = True
 
         amz = fetch_amazon_by_isbn(isbn)
         if amz:
             tiendas["amazon"] = amz
+            any_updated = True
 
         print(f"OK {isbn} ({entry.get('titulo', 'Manga')})")
         time.sleep(0.6)
 
-    db["updatedAt"] = (
-        datetime.datetime.now(datetime.timezone.utc)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
-    mangas_path.write_text(
-        json.dumps(db, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print("Actualización completada.")
+    if any_updated:
+        db["updatedAt"] = (
+            datetime.datetime.now(datetime.timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+        mangas_path.write_text(
+            json.dumps(db, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print("Actualización completada con nuevos datos.")
+    else:
+        print("Sin datos nuevos en esta ejecución; mangas.json no fue modificado.")
 
 
 if __name__ == "__main__":
