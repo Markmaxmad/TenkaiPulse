@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { User } from '@supabase/supabase-js';
 import {
+  Bookmark,
   Calendar,
   ChevronDown,
   Dices,
@@ -9,8 +11,11 @@ import {
   Home,
   ListOrdered,
   Loader2,
+  LogIn,
+  LogOut,
   Menu,
   Search,
+  Star,
   X,
 } from 'lucide-react';
 import { CRUNCHYROLL_CATEGORIES } from '../services/anilistApi';
@@ -20,7 +25,7 @@ import { getCountdownFromAiringAt } from '../utils/countdown';
 import { CoverImage } from './CoverImage';
 
 // Espacio reservado para insertar el logo PNG transparente sin recorte circular
-export const CUSTOM_LOGO_URL = '';
+export const CUSTOM_LOGO_URL = './assets/aistudio/logo_Tenkai_Radar_0e83e60c.png';
 
 interface HeaderProps {
   navMode: NavFilterMode;
@@ -36,6 +41,9 @@ interface HeaderProps {
   onSelectSearchResult: (series: AnimeSeries) => void;
   spoilerFreeMode: boolean;
   onToggleSpoilerFree: () => void;
+  user: User | null;
+  onOpenAuth: (mode?: 'login' | 'register') => void;
+  onSignOut: () => void;
 }
 
 export function Header({
@@ -52,10 +60,14 @@ export function Header({
   onSelectSearchResult,
   spoilerFreeMode,
   onToggleSpoilerFree,
+  user,
+  onOpenAuth,
+  onSignOut,
 }: HeaderProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -73,12 +85,14 @@ export function Header({
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
         setCategoriesOpen(false);
         setVaultOpen(false);
+        setAccountOpen(false);
       }
     }
     function handleEsc(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setCategoriesOpen(false);
         setVaultOpen(false);
+        setAccountOpen(false);
         setMobileMenuOpen(false);
         setSearchOpen(false);
       }
@@ -104,6 +118,7 @@ export function Header({
     onSelectNavMode(mode);
     setCategoriesOpen(false);
     setVaultOpen(false);
+    setAccountOpen(false);
     setMobileMenuOpen(false);
     setSearchOpen(false);
   };
@@ -112,9 +127,19 @@ export function Header({
     onSelectTheme(theme);
     setCategoriesOpen(false);
     setVaultOpen(false);
+    setAccountOpen(false);
     setMobileMenuOpen(false);
     setSearchOpen(false);
   };
+
+  const userInitial = (
+    (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name) ||
+    user?.email ||
+    'U'
+  )
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   const navLinkClass = (active: boolean) =>
     `flex h-[60px] items-center px-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -151,13 +176,13 @@ export function Header({
               {CUSTOM_LOGO_URL.trim() !== '' && (
                 <img
                   src={CUSTOM_LOGO_URL}
-                  alt="Logo de Tenkai Pulse"
+                  alt="Logo de Tenkai Radar"
                   referrerPolicy="no-referrer"
                   className="h-8 w-auto max-w-[110px] shrink-0 object-contain rounded-none"
                 />
               )}
               <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
-                Tenkai <span className="text-[#9333EA]">Pulse</span>
+                Tenkai <span className="text-[#9333EA]">Radar</span>
               </span>
             </button>
 
@@ -354,7 +379,7 @@ export function Header({
             </nav>
           </div>
 
-          {/* Derecha: Lupa fija (abre barra inferior) + Sorpréndeme + Sin Spoilers + Hamburguesa móvil */}
+          {/* Derecha: Lupa + Iniciar sesión / Avatar + Sorpréndeme + Sin Spoilers + Hamburguesa móvil */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
@@ -362,6 +387,7 @@ export function Header({
                 setSearchOpen((prev) => !prev);
                 setCategoriesOpen(false);
                 setVaultOpen(false);
+                setAccountOpen(false);
                 setMobileMenuOpen(false);
               }}
               aria-expanded={searchOpen}
@@ -374,6 +400,107 @@ export function Header({
             >
               {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
             </button>
+
+            {/* Botón Iniciar sesión / Avatar de usuario al lado de la lupa */}
+            {user ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={accountOpen}
+                  aria-haspopup="menu"
+                  aria-label="Menú de cuenta"
+                  onClick={() => {
+                    setAccountOpen((prev) => !prev);
+                    setCategoriesOpen(false);
+                    setVaultOpen(false);
+                    setSearchOpen(false);
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-md border border-[#9333EA]/60 bg-[#141519] px-2 text-xs font-semibold text-white transition-colors hover:border-[#9333EA] hover:bg-[#1b1c22]"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#7C3AED] font-display text-xs font-extrabold text-white">
+                    {userInitial}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 ${
+                      accountOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {accountOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Opciones de cuenta"
+                    className="absolute right-0 top-[52px] z-50 w-64 rounded-xl border border-[#27272A] bg-[#141519] py-2 shadow-2xl shadow-black/85"
+                  >
+                    <div className="border-b border-zinc-800 px-4 py-2.5">
+                      <p className="text-[11px] font-medium text-zinc-400">Sesión iniciada</p>
+                      <p className="truncate text-xs font-semibold text-white">
+                        {user.email || 'Usuario Tenkai'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleModeSelect('mi-lista')}
+                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors ${
+                        navMode === 'mi-lista'
+                          ? 'bg-[#23252B] font-semibold text-white'
+                          : 'text-[#DADADA] hover:bg-[#23252B] hover:text-white'
+                      }`}
+                    >
+                      <Bookmark className="h-4 w-4 text-[#9333EA]" />
+                      <span>Mi Lista de Seguimiento</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleModeSelect('mis-valoraciones')}
+                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors ${
+                        navMode === 'mis-valoraciones'
+                          ? 'bg-[#23252B] font-semibold text-white'
+                          : 'text-[#DADADA] hover:bg-[#23252B] hover:text-white'
+                      }`}
+                    >
+                      <Star className="h-4 w-4 text-amber-400" />
+                      <span>Mis Valoraciones</span>
+                    </button>
+
+                    <div className="my-1 border-t border-zinc-800" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        onSignOut();
+                      }}
+                      className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-rose-300 transition-colors hover:bg-[#23252B] hover:text-rose-200"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setCategoriesOpen(false);
+                  setVaultOpen(false);
+                  onOpenAuth('login');
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#7C3AED] px-2.5 sm:px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA] whitespace-nowrap shrink-0"
+              >
+                <LogIn className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Iniciar sesión</span>
+                <span className="sm:hidden">Entrar</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -559,9 +686,19 @@ export function Header({
             className="fixed inset-y-0 right-0 flex w-[min(88vw,360px)] flex-col border-l border-zinc-800 bg-[#141519] shadow-2xl"
           >
             <div className="flex h-[60px] shrink-0 items-center justify-between border-b border-zinc-800 px-4">
-              <span className="font-display text-base font-extrabold text-white">
-                Tenkai <span className="text-[#9333EA]">Pulse</span>
-              </span>
+              <div className="flex items-center gap-2">
+                {CUSTOM_LOGO_URL.trim() !== '' && (
+                  <img
+                    src={CUSTOM_LOGO_URL}
+                    alt="Logo de Tenkai Radar"
+                    referrerPolicy="no-referrer"
+                    className="h-7 w-auto shrink-0 object-contain rounded-none"
+                  />
+                )}
+                <span className="font-display text-base font-extrabold text-white">
+                  Tenkai <span className="text-[#9333EA]">Radar</span>
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -632,6 +769,75 @@ export function Header({
                     Ver todo A-Z
                   </button>
                 </div>
+              </div>
+
+              {/* Cuenta en móvil */}
+              <div className="border-t border-zinc-800 pt-4">
+                {user ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2.5 rounded-lg bg-[#23252B]/70 px-3 py-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7C3AED] font-display text-xs font-extrabold text-white">
+                        {userInitial}
+                      </span>
+                      <span className="truncate text-xs font-semibold text-white">
+                        {user.email || 'Usuario Tenkai'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleModeSelect('mi-lista')}
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#23252B] px-3 text-xs font-semibold text-white"
+                      >
+                        <Bookmark className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>Mi Lista</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleModeSelect('mis-valoraciones')}
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#23252B] px-3 text-xs font-semibold text-white"
+                      >
+                        <Star className="h-3.5 w-3.5 text-amber-400" />
+                        <span>Valoraciones</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onSignOut();
+                      }}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-semibold text-rose-300"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth('login');
+                      }}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 text-xs font-semibold text-white"
+                    >
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>Iniciar sesión</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenAuth('register');
+                      }}
+                      className="flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-700 bg-[#23252B] px-3 text-xs font-semibold text-white"
+                    >
+                      <span>Crear cuenta</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Controles rápidos: Sin Spoilers + Sorpréndeme */}

@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
+import { CUSTOM_LOGO_URL } from './Header';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -16,16 +17,25 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Error en Tenkai Pulse:', error, info);
+    console.error('Error en Tenkai Radar:', error, info);
   }
 
   render() {
     if (this.state.hasError) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center bg-[#08080A] px-6 text-center text-zinc-100">
-          <h1 className="font-display text-2xl font-bold text-white">
-            Tenkai <span className="text-[#9333EA]">Pulse</span>
-          </h1>
+          <div className="flex items-center gap-2.5">
+            {CUSTOM_LOGO_URL.trim() !== '' && (
+              <img
+                src={CUSTOM_LOGO_URL}
+                alt="Logo de Tenkai Radar"
+                className="h-8 w-auto shrink-0 object-contain rounded-none"
+              />
+            )}
+            <h1 className="font-display text-2xl font-bold text-white">
+              Tenkai <span className="text-[#9333EA]">Radar</span>
+            </h1>
+          </div>
           <p className="mt-2 max-w-md text-sm text-zinc-400">
             Ocurrió un problema inesperado al cargar la vista. Recarga la página para continuar.
           </p>

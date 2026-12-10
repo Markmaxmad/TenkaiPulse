@@ -4,6 +4,8 @@ import { StreamingPlatform } from '../types/series';
 interface PlatformBadgesProps {
   platforms: StreamingPlatform[];
   loading?: boolean;
+  titleLabel?: string;
+  seasonsSummary?: string;
 }
 
 function PlatformLogo({ platform }: { platform: StreamingPlatform }) {
@@ -82,19 +84,24 @@ function PlatformLogo({ platform }: { platform: StreamingPlatform }) {
   }
 }
 
-export function PlatformBadges({ platforms, loading = false }: PlatformBadgesProps) {
+export function PlatformBadges({
+  platforms,
+  loading = false,
+  titleLabel = 'TRANSMISIÓN',
+  seasonsSummary,
+}: PlatformBadgesProps) {
   return (
-    <div className="rounded-xl bg-[#121216] p-4 sm:p-5">
+    <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4 sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 font-display text-xs sm:text-sm font-bold text-white">
+        <h3 className="flex items-center gap-2 font-display text-xs font-bold tracking-wider text-zinc-400">
           <Tv className="h-4 w-4 text-[#9333EA]" />
-          <span>Disponible oficialmente en:</span>
+          <span>{titleLabel}</span>
         </h3>
         {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9333EA]" />}
       </div>
 
       {platforms.length > 0 ? (
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
           {platforms.map((platform) => (
             <div
               key={platform}
@@ -113,6 +120,12 @@ export function PlatformBadges({ platforms, loading = false }: PlatformBadgesPro
         <div className="inline-flex select-none items-center gap-2 rounded-lg border border-white/[0.06] bg-[#08080A] px-3 py-2 text-xs font-medium text-zinc-400">
           <span>Por confirmar plataforma oficial</span>
         </div>
+      )}
+
+      {seasonsSummary && (
+        <p className="mt-3 border-t border-white/[0.06] pt-2.5 font-mono text-xs text-zinc-300 tabular-nums">
+          {seasonsSummary}
+        </p>
       )}
     </div>
   );

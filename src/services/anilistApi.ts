@@ -1,14 +1,16 @@
 import {
   AiringScheduleEntry,
   AniListRelationItem,
+  AnimeCharacterCredit,
   AnimeSeries,
+  AnimeTechnicalInfo,
   SeriesStatus,
   StreamingPlatform,
   ThemeFilter,
 } from '../types/series';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
-const ANILIST_CACHE_KEY = 'tenkai_pulse_anilist_cache_v5';
+const ANILIST_CACHE_KEY = 'tenkai_radar_anilist_cache_v7';
 const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutos para mantener emisiones al día y carga rápida
 
 export const CRUNCHYROLL_CATEGORIES: ThemeFilter[] = [
@@ -63,9 +65,19 @@ interface RawAniListMedia {
     english?: string | null;
   };
   status?: SeriesStatus | null;
+  format?: string | null;
+  duration?: number | null;
+  seasonYear?: number | null;
+  startDate?: { year?: number | null } | null;
+  endDate?: { year?: number | null } | null;
   episodes?: number | null;
   averageScore?: number | null;
   popularity?: number | null;
+  rankings?: Array<{
+    rank?: number | null;
+    type?: string | null;
+    allTime?: boolean | null;
+  }> | null;
   genres?: string[];
   description?: string | null;
   coverImage?: {
@@ -85,6 +97,35 @@ interface RawAniListMedia {
     site?: string | null;
     type?: string | null;
   }>;
+  studios?: {
+    nodes?: Array<{
+      name?: string | null;
+    }>;
+  };
+  characters?: {
+    edges?: Array<{
+      role?: string | null;
+      node?: {
+        id: number;
+        name?: {
+          full?: string | null;
+        };
+        image?: {
+          large?: string | null;
+          medium?: string | null;
+        };
+      };
+      voiceActors?: Array<{
+        id: number;
+        name?: {
+          full?: string | null;
+        };
+        image?: {
+          medium?: string | null;
+        };
+      }>;
+    }>;
+  };
   relations?: {
     edges?: Array<{
       relationType?: string;
@@ -141,6 +182,49 @@ const MEDIA_FRAGMENT = `
 
 const MEDIA_WITH_RELATIONS_FRAGMENT = `
   ${MEDIA_FRAGMENT}
+  format
+  duration
+  seasonYear
+  startDate {
+    year
+  }
+  endDate {
+    year
+  }
+  rankings {
+    rank
+    type
+    allTime
+  }
+  studios(isMain: true) {
+    nodes {
+      name
+    }
+  }
+  characters(sort: [ROLE, RELEVANCE, ID], perPage: 6) {
+    edges {
+      role
+      node {
+        id
+        name {
+          full
+        }
+        image {
+          large
+          medium
+        }
+      }
+      voiceActors(language: JAPANESE, sort: RELEVANCE) {
+        id
+        name {
+          full
+        }
+        image {
+          medium
+        }
+      }
+    }
+  }
   relations {
     edges {
       relationType
@@ -596,8 +680,46 @@ export async function searchAnimeAniList(search: string, signal?: AbortSignal): 
   return (data.Page.media || []).map(mapAniListToSeries);
 }
 
+function mapCharacters(media: RawAniListMedia): AnimeCharacterCredit[] {
+  const edges = media.characters?.edges || [];
+  return edges
+    .filter((edge) => edge.node)
+    .map((edge) => {
+      const va = edge.voiceActors?.[0];
+      return {
+        id: edge.node!.id,
+        name: edge.node!.name?.full || 'Personaje',
+        role: edge.role || 'MAIN',
+        imageUrl: edge.node!.image?.large || edge.node!.image?.medium || undefined,
+        voiceActorName: va?.name?.full || undefined,
+        voiceActorImageUrl: va?.image?.medium || undefined,
+      };
+    });
+}
+
+function mapTechnicalInfo(media: RawAniListMedia): AnimeTechnicalInfo {
+  const studios = (media.studios?.nodes || [])
+    .map((s) => s.name)
+    .filter((name): name is string => Boolean(name));
+
+  const popularRankObj =
+    media.rankings?.find((r) => r.type === 'POPULAR' && r.allTime) ||
+    media.rankings?.find((r) => r.type === 'POPULAR') ||
+    media.rankings?.find((r) => r.type === 'RATED' && r.allTime);
+
+  return {
+    studios,
+    format: media.format || undefined,
+    durationMinutes: media.duration ?? undefined,
+    seasonYear: media.seasonYear ?? undefined,
+    startYear: media.startDate?.year ?? media.seasonYear ?? undefined,
+    endYear: media.endDate?.year ?? undefined,
+    popularityRank: popularRankObj?.rank ?? undefined,
+  };
+}
+
 /**
- * Carga relaciones completas (Precuelas, Secuelas, Películas, Adaptación Manga) al abrir el modal.
+ * Carga relaciones completas, ficha técnica, reparto y tráiler oficial al abrir la página del anime.
  */
 export async function fetchFullSeriesDetails(
   series: AnimeSeries,
@@ -606,6 +728,9 @@ export async function fetchFullSeriesDetails(
   relations: AniListRelationItem[];
   mangaCoverUrl?: string;
   platforms: StreamingPlatform[];
+  trailerYoutubeId?: string;
+  technicalInfo?: AnimeTechnicalInfo;
+  characters: AnimeCharacterCredit[];
 }> {
   const idVar = series.aniListId ? { id: series.aniListId } : { idMal: series.animeMalId };
   const query = `
@@ -621,16 +746,26 @@ export async function fetchFullSeriesDetails(
     const relations = mapRelations(data.Media);
     const mangaAdapt = relations.find((r) => r.relationType === 'ADAPTATION' && r.type === 'MANGA');
     const livePlatforms = mapExternalLinksToPlatforms(data.Media.externalLinks);
+    const liveTrailerId =
+      data.Media.trailer?.site === 'youtube' && data.Media.trailer.id
+        ? data.Media.trailer.id
+        : undefined;
+
     return {
       relations,
       mangaCoverUrl: mangaAdapt?.coverUrl || series.mangaCoverUrl,
       platforms: livePlatforms.length > 0 ? livePlatforms : series.platforms || [],
+      trailerYoutubeId: series.trailerYoutubeId || liveTrailerId,
+      technicalInfo: mapTechnicalInfo(data.Media),
+      characters: mapCharacters(data.Media),
     };
   } catch {
     return {
       relations: series.relations || [],
       mangaCoverUrl: series.mangaCoverUrl,
       platforms: series.platforms || [],
+      trailerYoutubeId: series.trailerYoutubeId,
+      characters: [],
     };
   }
 }

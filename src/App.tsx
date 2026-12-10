@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Calendar, ChevronRight, Loader2, Newspaper } from 'lucide-react';
+import { User } from '@supabase/supabase-js';
+import {
+  ArrowLeft,
+  Bookmark,
+  BookOpen,
+  Calendar,
+  ChevronRight,
+  Loader2,
+  Newspaper,
+  Star,
+} from 'lucide-react';
 import { AnimeDetailPage } from './components/AnimeDetailPage';
+import { AuthPage } from './components/AuthPage';
 import { CarouselRow } from './components/CarouselRow';
 import { DirectoryAZView } from './components/DirectoryAZView';
+import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroCarousel } from './components/HeroCarousel';
+import { LoginBenefitsBlock } from './components/LoginBenefitsBlock';
 import { NewsSectionView } from './components/NewsSectionView';
 import { SeriesCard } from './components/SeriesCard';
 import { WeeklyCalendarView } from './components/WeeklyCalendarView';
-import { SERIES_CATALOG, TENKAI_VAULT_BASE_URL } from './data/seriesCatalog';
+import { SERIES_CATALOG } from './data/seriesCatalog';
 import {
   fetchAnimeByTheme,
   fetchReleasingAnime,
@@ -20,12 +33,24 @@ import {
 } from './services/anilistApi';
 import { fetchAnimeNews } from './services/newsApi';
 import {
+  addToWatchlist,
+  deleteUserRating,
+  fetchUserRatings,
+  fetchUserWatchlist,
+  getSeriesNumericKey,
+  removeFromWatchlist,
+  supabase,
+  upsertUserRating,
+} from './services/supabaseClient';
+import {
   AiringScheduleEntry,
   AniListRelationItem,
   AnimeNewsItem,
   AnimeSeries,
   NavFilterMode,
+  RatingEntry,
   ThemeFilter,
+  WatchlistEntry,
 } from './types/series';
 
 const SPOILER_STORAGE_KEY = 'tenkai_pulse_spoiler_free';
@@ -35,6 +60,48 @@ function parseAnimeIdFromHash(hash: string): number | null {
   if (!match) return null;
   const parsed = Number(match[1]);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function isLoginHash(hash: string): boolean {
+  return /^#\/login(?:\/|\?|$)/.test(hash);
+}
+
+function buildFallbackSeriesFromEntry(entry: {
+  anime_id: number;
+  anime_title: string;
+  cover_url: string | null;
+  genres: string[];
+  score?: number;
+}): AnimeSeries {
+  return {
+    id: `al-${entry.anime_id}`,
+    aniListId: entry.anime_id,
+    animeMalId: entry.anime_id,
+    title: entry.anime_title,
+    status: 'FINISHED',
+    nextAiringEpisode: null,
+    hypeScore: 85,
+    malScore: entry.score || 8.0,
+    demographics: [],
+    genres: entry.genres || [],
+    shortSynopsisSafe: 'Serie guardada en tu cuenta de Tenkai Radar.',
+    coverUrl: entry.cover_url || '',
+    backdropUrl: entry.cover_url || '',
+    mangaBridge: {
+      volumeLabel: 'Guía Manga',
+      chapterLabel: 'Ver ficha',
+      format: 'Manga',
+      totalEpisodes: null,
+      rows: [],
+    },
+    fillerGuide: {
+      canonPercentage: 100,
+      fillerPercentage: 0,
+      isFillerFree: true,
+      skippableEpisodes: [],
+    },
+    isCurated: false,
+  };
 }
 
 export default function App() {
@@ -69,13 +136,70 @@ export default function App() {
   const [loadingHashSeries, setLoadingHashSeries] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
+  // Estado de autenticación y datos personales en Supabase
+  const [user, setUser] = useState<User | null>(null);
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
+  const [ratings, setRatings] = useState<RatingEntry[]>([]);
+  const [loginPageOpen, setLoginPageOpen] = useState<boolean>(() =>
+    isLoginHash(window.location.hash)
+  );
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+
   const savedScrollYRef = useRef<number>(0);
+  const returnHashAfterAuthRef = useRef<string>('');
 
   // Reloj en tiempo real cada segundo para cuentas regresivas exactas
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Sincronización de sesión Supabase
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) setUser(data.session?.user ?? null);
+      })
+      .catch(() => {});
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) {
+        setUser(session?.user ?? null);
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Cargar Watchlist y Valoraciones del usuario autenticado
+  useEffect(() => {
+    if (!user) {
+      setWatchlist([]);
+      setRatings([]);
+      return;
+    }
+
+    let active = true;
+    Promise.all([fetchUserWatchlist(user.id), fetchUserRatings(user.id)])
+      .then(([wl, rt]) => {
+        if (!active) return;
+        setWatchlist(wl);
+        setRatings(rt);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     try {
@@ -241,11 +365,95 @@ export default function App() {
     return Array.from(map.values());
   }, [curatedCatalog, releasingNow, upcomingNow, mergeWithCurated]);
 
+  const isSeriesInWatchlist = useCallback(
+    (series: AnimeSeries | null) => {
+      if (!series) return false;
+      return watchlist.some(
+        (item) =>
+          item.anime_id === getSeriesNumericKey(series) ||
+          item.anime_id === series.animeMalId ||
+          (series.aniListId !== undefined && item.anime_id === series.aniListId)
+      );
+    },
+    [watchlist]
+  );
+
+  const getSeriesUserRating = useCallback(
+    (series: AnimeSeries | null): number | null => {
+      if (!series) return null;
+      const found = ratings.find(
+        (item) =>
+          item.anime_id === getSeriesNumericKey(series) ||
+          item.anime_id === series.animeMalId ||
+          (series.aniListId !== undefined && item.anime_id === series.aniListId)
+      );
+      return found ? found.score : null;
+    },
+    [ratings]
+  );
+
+  const recommendedRow = useMemo(() => {
+    if (!user) return [];
+    const likedRatings = ratings.filter((r) => r.score >= 8);
+    if (watchlist.length === 0 && likedRatings.length === 0) return [];
+
+    const genreWeights = new Map<string, number>();
+    const excludedIds = new Set<number>();
+
+    for (const item of watchlist) {
+      excludedIds.add(item.anime_id);
+      for (const g of item.genres || []) {
+        genreWeights.set(g, (genreWeights.get(g) || 0) + 2);
+      }
+    }
+
+    for (const r of ratings) {
+      excludedIds.add(r.anime_id);
+      if (r.score >= 8) {
+        for (const g of r.genres || []) {
+          genreWeights.set(g, (genreWeights.get(g) || 0) + 3);
+        }
+      }
+    }
+
+    const candidates = allCombinedPool.filter((series) => {
+      const primaryKey = getSeriesNumericKey(series);
+      return (
+        !excludedIds.has(primaryKey) &&
+        !excludedIds.has(series.animeMalId) &&
+        !(series.aniListId && excludedIds.has(series.aniListId))
+      );
+    });
+
+    const scored = candidates
+      .map((series) => {
+        const genreScore = series.genres.reduce(
+          (acc, g) => acc + (genreWeights.get(g) || 0),
+          0
+        );
+        return {
+          series,
+          genreScore,
+          totalScore: genreScore * 2 + series.malScore / 5,
+        };
+      })
+      .sort((a, b) => b.totalScore - a.totalScore);
+
+    const matchingGenre = scored.filter((item) => item.genreScore > 0).map((item) => item.series);
+    if (matchingGenre.length >= 4) {
+      return matchingGenre.slice(0, 16);
+    }
+
+    return scored.map((item) => item.series).slice(0, 16);
+  }, [user, watchlist, ratings, allCombinedPool]);
+
   const openAnimePage = useCallback(
     (series: AnimeSeries) => {
-      if (!selectedSeries) {
+      if (!selectedSeries && !loginPageOpen) {
         savedScrollYRef.current = window.scrollY;
       }
+      setLoginPageOpen(false);
+      setAuthMessage(null);
       setSelectedSeries(series);
       const routeId = series.aniListId || series.animeMalId;
       const targetHash = `#/anime/${routeId}`;
@@ -254,30 +462,23 @@ export default function App() {
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [selectedSeries]
+    [selectedSeries, loginPageOpen]
   );
 
-  const handleBackFromAnime = useCallback(() => {
-    setSelectedSeries(null);
-    setLoadingHashSeries(false);
-    if (window.location.hash.startsWith('#/anime/')) {
-      window.history.replaceState(
-        null,
-        '',
-        window.location.pathname + window.location.search
-      );
-    }
-    const targetY = savedScrollYRef.current;
-    window.requestAnimationFrame(() => {
-      window.scrollTo({ top: targetY, behavior: 'auto' });
-    });
-  }, []);
-
-  // Sincronización con botón Atrás/Adelante del navegador y enlaces compartidos #/anime/:id
+  // Sincronización con botón Atrás/Adelante del navegador (#/anime/:id y #/login)
   useEffect(() => {
     let activeController: AbortController | null = null;
 
     const syncFromHash = () => {
+      if (isLoginHash(window.location.hash)) {
+        setLoginPageOpen(true);
+        setSelectedSeries(null);
+        setLoadingHashSeries(false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      setLoginPageOpen(false);
       const hashId = parseAnimeIdFromHash(window.location.hash);
       if (hashId === null) {
         setSelectedSeries(null);
@@ -326,7 +527,10 @@ export default function App() {
         });
     };
 
-    if (parseAnimeIdFromHash(window.location.hash) !== null) {
+    if (
+      parseAnimeIdFromHash(window.location.hash) !== null ||
+      isLoginHash(window.location.hash)
+    ) {
       syncFromHash();
     }
 
@@ -340,8 +544,13 @@ export default function App() {
   const handleSelectNavMode = (mode: NavFilterMode) => {
     setSearchQuery('');
     setSelectedSeries(null);
+    setLoginPageOpen(false);
+    setAuthMessage(null);
     setLoadingHashSeries(false);
-    if (window.location.hash.startsWith('#/anime/')) {
+    if (
+      window.location.hash.startsWith('#/anime/') ||
+      isLoginHash(window.location.hash)
+    ) {
       window.history.replaceState(
         null,
         '',
@@ -355,8 +564,13 @@ export default function App() {
   const handleSelectTheme = (theme: ThemeFilter) => {
     setSearchQuery('');
     setSelectedSeries(null);
+    setLoginPageOpen(false);
+    setAuthMessage(null);
     setLoadingHashSeries(false);
-    if (window.location.hash.startsWith('#/anime/')) {
+    if (
+      window.location.hash.startsWith('#/anime/') ||
+      isLoginHash(window.location.hash)
+    ) {
       window.history.replaceState(
         null,
         '',
@@ -428,6 +642,127 @@ export default function App() {
     });
   };
 
+  const navigateToAuthPage = useCallback(
+    (mode: 'login' | 'register' = 'login', message: string | null = null) => {
+      if (!isLoginHash(window.location.hash)) {
+        returnHashAfterAuthRef.current = window.location.hash;
+        savedScrollYRef.current = window.scrollY;
+      }
+      setAuthMode(mode);
+      setAuthMessage(message);
+      setSelectedSeries(null);
+      setLoadingHashSeries(false);
+      setLoginPageOpen(true);
+      if (window.location.hash !== '#/login') {
+        window.location.hash = '#/login';
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleAuthSuccess = useCallback(() => {
+    setLoginPageOpen(false);
+    setAuthMessage(null);
+    const returnHash = returnHashAfterAuthRef.current;
+    returnHashAfterAuthRef.current = '';
+
+    if (returnHash && returnHash.startsWith('#/anime/')) {
+      window.location.hash = returnHash;
+    } else {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user && loginPageOpen) {
+      handleAuthSuccess();
+    }
+  }, [user, loginPageOpen, handleAuthSuccess]);
+
+  const handleSignOut = useCallback(async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setUser(null);
+    setWatchlist([]);
+    setRatings([]);
+    setNavMode((prev) =>
+      prev === 'mi-lista' || prev === 'mis-valoraciones' ? 'inicio' : prev
+    );
+  }, []);
+
+  const handleToggleWatchlist = useCallback(
+    async (series: AnimeSeries) => {
+      if (!user) {
+        navigateToAuthPage(
+          'login',
+          'Inicia sesión para guardar este anime en Tu lista de seguimiento.'
+        );
+        return;
+      }
+
+      const existing = watchlist.find(
+        (item) =>
+          item.anime_id === getSeriesNumericKey(series) ||
+          item.anime_id === series.animeMalId ||
+          (series.aniListId !== undefined && item.anime_id === series.aniListId)
+      );
+
+      if (existing) {
+        await removeFromWatchlist(user, existing.anime_id);
+        setWatchlist((prev) => prev.filter((item) => item.anime_id !== existing.anime_id));
+      } else {
+        const created = await addToWatchlist(user, series);
+        setWatchlist((prev) => [
+          created,
+          ...prev.filter((item) => item.anime_id !== created.anime_id),
+        ]);
+      }
+    },
+    [user, watchlist, navigateToAuthPage]
+  );
+
+  const handleSaveRating = useCallback(
+    async (series: AnimeSeries, score: number) => {
+      if (!user) {
+        navigateToAuthPage(
+          'login',
+          'Inicia sesión para guardar tu valoración de 1 a 10 estrellas.'
+        );
+        return;
+      }
+
+      const saved = await upsertUserRating(user, series, score);
+      setRatings((prev) => [
+        saved,
+        ...prev.filter((item) => item.anime_id !== saved.anime_id),
+      ]);
+    },
+    [user, navigateToAuthPage]
+  );
+
+  const handleDeleteRating = useCallback(
+    async (series: AnimeSeries) => {
+      if (!user) return;
+      const existing = ratings.find(
+        (item) =>
+          item.anime_id === getSeriesNumericKey(series) ||
+          item.anime_id === series.animeMalId ||
+          (series.aniListId !== undefined && item.anime_id === series.aniListId)
+      );
+      const targetId = existing?.anime_id ?? getSeriesNumericKey(series);
+      await deleteUserRating(user, targetId);
+      setRatings((prev) => prev.filter((item) => item.anime_id !== targetId));
+    },
+    [user, ratings]
+  );
+
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -444,6 +779,26 @@ export default function App() {
     return [...localMatches, ...mergedLive];
   }, [curatedCatalog, liveSearchResults, searchQuery, mergeWithCurated]);
 
+  const myListSeries = useMemo(() => {
+    return watchlist.map((entry) => {
+      const matched =
+        allCombinedPool.find(
+          (s) => s.aniListId === entry.anime_id || s.animeMalId === entry.anime_id
+        ) || buildFallbackSeriesFromEntry(entry);
+      return matched;
+    });
+  }, [watchlist, allCombinedPool]);
+
+  const myRatedSeries = useMemo(() => {
+    return ratings.map((entry) => {
+      const matched = allCombinedPool.find(
+        (s) => s.aniListId === entry.anime_id || s.animeMalId === entry.anime_id
+      );
+      const base = matched ? { ...matched } : buildFallbackSeriesFromEntry(entry);
+      return { series: base, userScore: entry.score };
+    });
+  }, [ratings, allCombinedPool]);
+
   const filteredGridItems = useMemo(() => {
     switch (navMode) {
       case 'popular':
@@ -454,10 +809,22 @@ export default function App() {
         return curatedCatalog;
       case 'tema':
         return themeResults;
+      case 'mi-lista':
+        return myListSeries;
+      case 'mis-valoraciones':
+        return myRatedSeries.map((r) => r.series);
       default:
         return [];
     }
-  }, [navMode, allCombinedPool, radarWeeklyRow, curatedCatalog, themeResults]);
+  }, [
+    navMode,
+    allCombinedPool,
+    radarWeeklyRow,
+    curatedCatalog,
+    themeResults,
+    myListSeries,
+    myRatedSeries,
+  ]);
 
   const navHeadingLabel = useMemo(() => {
     switch (navMode) {
@@ -469,6 +836,10 @@ export default function App() {
         return 'Guías Manga (Puente Anime → Tomo)';
       case 'tema':
         return `Tema: ${selectedTheme?.labelEs || ''}`;
+      case 'mi-lista':
+        return 'Mi Lista de Seguimiento';
+      case 'mis-valoraciones':
+        return 'Mis Valoraciones';
       default:
         return '';
     }
@@ -499,10 +870,19 @@ export default function App() {
         onSelectSearchResult={openAnimePage}
         spoilerFreeMode={spoilerFreeMode}
         onToggleSpoilerFree={() => setSpoilerFreeMode((prev) => !prev)}
+        user={user}
+        onOpenAuth={(mode = 'login') => navigateToAuthPage(mode, null)}
+        onSignOut={handleSignOut}
       />
 
       <main className="flex-1 pb-16">
-        {loadingHashSeries && !activeAnimePageSeries ? (
+        {loginPageOpen ? (
+          <AuthPage
+            initialMode={authMode}
+            contextMessage={authMessage}
+            onSuccess={handleAuthSuccess}
+          />
+        ) : loadingHashSeries && !activeAnimePageSeries ? (
           <div className="flex min-h-[65vh] items-center justify-center gap-3 pt-20 text-zinc-300">
             <Loader2 className="h-5 w-5 animate-spin text-[#9333EA]" />
             <span className="text-sm">Cargando página de la serie...</span>
@@ -512,7 +892,13 @@ export default function App() {
             series={activeAnimePageSeries}
             nowMs={nowMs}
             spoilerFreeMode={spoilerFreeMode}
-            onBack={handleBackFromAnime}
+            user={user}
+            isInWatchlist={isSeriesInWatchlist(activeAnimePageSeries)}
+            userRating={getSeriesUserRating(activeAnimePageSeries)}
+            onToggleWatchlist={handleToggleWatchlist}
+            onSaveRating={handleSaveRating}
+            onDeleteRating={handleDeleteRating}
+            onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
             onSelectRelatedAnime={handleSelectRelatedAnime}
           />
         ) : navMode === 'calendario' ? (
@@ -565,6 +951,55 @@ export default function App() {
               <div className="flex items-center gap-2.5 py-16 text-zinc-400">
                 <Loader2 className="h-5 w-5 animate-spin text-[#9333EA]" />
                 <span className="text-sm">Cargando catálogo en tiempo real...</span>
+              </div>
+            ) : (navMode === 'mi-lista' || navMode === 'mis-valoraciones') &&
+              filteredGridItems.length === 0 ? (
+              <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-8 text-center">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#9333EA]/15 text-[#9333EA]">
+                  {navMode === 'mi-lista' ? (
+                    <Bookmark className="h-6 w-6" />
+                  ) : (
+                    <Star className="h-6 w-6" />
+                  )}
+                </span>
+                <h2 className="mt-4 font-display text-lg font-bold text-white">
+                  {navMode === 'mi-lista'
+                    ? 'Tu lista de seguimiento está vacía'
+                    : 'Aún no has calificado ningún anime'}
+                </h2>
+                <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-zinc-400">
+                  {navMode === 'mi-lista'
+                    ? 'Entra a la ficha de cualquier anime y presiona "+ Mi Lista" para seguir sus estrenos.'
+                    : 'Califica tus animes favoritos de 1 a 10 estrellas para ver aquí tu historial y activar recomendaciones personalizadas.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSelectNavMode('inicio')}
+                  className="mt-5 inline-flex min-h-[44px] items-center rounded-lg bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
+                >
+                  Explorar catálogo
+                </button>
+              </div>
+            ) : navMode === 'mis-valoraciones' ? (
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+                {myRatedSeries.map(({ series, userScore }) => (
+                  <div key={series.id} className="space-y-2">
+                    <SeriesCard
+                      series={series}
+                      nowMs={nowMs}
+                      variant="grid"
+                      showCountdown
+                      onOpenDetail={openAnimePage}
+                    />
+                    <div className="flex items-center justify-between rounded-lg border border-[#27272A] bg-[#141519] px-2.5 py-1.5 text-xs">
+                      <span className="text-zinc-400">Tu nota</span>
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        {userScore} / 10
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
@@ -665,6 +1100,17 @@ export default function App() {
                 </div>
               </section>
 
+              {recommendedRow.length > 0 && (
+                <CarouselRow
+                  id="recomendado-para-ti"
+                  title="Recomendado para ti"
+                  items={recommendedRow}
+                  nowMs={nowMs}
+                  showCountdown
+                  onOpenDetail={openAnimePage}
+                />
+              )}
+
               <CarouselRow
                 id="radar-semanal"
                 title="Radar Semanal (En Emisión Ahora)"
@@ -700,26 +1146,19 @@ export default function App() {
                 nowMs={nowMs}
                 onOpenDetail={openAnimePage}
               />
+
+              {!user && (
+                <LoginBenefitsBlock
+                  variant="section"
+                  onOpenAuth={(mode) => navigateToAuthPage(mode, null)}
+                />
+              )}
             </div>
           </>
         )}
       </main>
 
-      <footer className="border-t border-white/[0.06] bg-[#08080A] py-7">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <span className="font-display text-sm font-bold tracking-tight text-white">
-            Tenkai <span className="text-[#9333EA]">Pulse</span>
-          </span>
-          <a
-            href={TENKAI_VAULT_BASE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-medium text-zinc-400 transition-colors hover:text-[#C084FC]"
-          >
-            Tenkai Vault →
-          </a>
-        </div>
-      </footer>
+      <Footer onSelectNavMode={handleSelectNavMode} />
     </div>
   );
 }

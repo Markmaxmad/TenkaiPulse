@@ -8,7 +8,9 @@ export type NavFilterMode =
   | 'calendario'
   | 'directorio-az'
   | 'guias-manga'
-  | 'tema';
+  | 'tema'
+  | 'mi-lista'
+  | 'mis-valoraciones';
 
 export interface ThemeFilter {
   id: string;
@@ -64,6 +66,25 @@ export type StreamingPlatform =
   | 'HIDIVE'
   | 'Hulu';
 
+export interface AnimeTechnicalInfo {
+  studios: string[];
+  format?: string;
+  durationMinutes?: number;
+  seasonYear?: number;
+  startYear?: number;
+  endYear?: number;
+  popularityRank?: number;
+}
+
+export interface AnimeCharacterCredit {
+  id: number;
+  name: string;
+  role: 'MAIN' | 'SUPPORTING' | 'BACKGROUND' | string;
+  imageUrl?: string;
+  voiceActorName?: string;
+  voiceActorImageUrl?: string;
+}
+
 export interface AnimeSeries {
   id: string;
   aniListId?: number;
@@ -106,4 +127,34 @@ export interface AnimeNewsItem {
   source: string;
   thumbnail?: string;
   excerpt: string;
+}
+
+export interface WatchlistEntry {
+  id: string;
+  user_id: string;
+  anime_id: number;
+  anime_title: string;
+  cover_url: string | null;
+  genres: string[];
+  added_at: string;
+}
+
+export interface RatingEntry {
+  id: string;
+  user_id: string;
+  anime_id: number;
+  anime_title: string;
+  cover_url: string | null;
+  genres: string[];
+  score: number;
+  updated_at: string;
+}
+
+export interface ContributionPayload {
+  animeId: number;
+  animeTitle: string;
+  contributionType: 'manga_bridge' | 'filler_guide' | 'other';
+  suggestedVolume?: string;
+  suggestedChapter?: string;
+  notes: string;
 }
