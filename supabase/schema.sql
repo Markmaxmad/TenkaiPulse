@@ -109,3 +109,82 @@ CREATE POLICY "Usuarios envían sus propios aportes"
   ON public.radar_contributions
   FOR INSERT
   WITH CHECK (auth.uid() = user_id);
+
+-- 4. Reseñas cortas de la comunidad estilo IMDb (con etiqueta opcional de spoiler)
+CREATE TABLE IF NOT EXISTS public.radar_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  author_name text NOT NULL,
+  anime_id integer NOT NULL,
+  anime_title text NOT NULL,
+  rating integer NOT NULL CHECK (rating >= 1 AND rating <= 10),
+  headline text NOT NULL CHECK (char_length(headline) BETWEEN 3 AND 120),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 10 AND 1200),
+  contains_spoilers boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_radar_reviews_anime_id
+  ON public.radar_reviews (anime_id, created_at DESC);
+
+ALTER TABLE public.radar_reviews ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Cualquiera puede leer reseñas" ON public.radar_reviews;
+CREATE POLICY "Cualquiera puede leer reseñas"
+  ON public.radar_reviews
+  FOR SELECT
+  USING (true);
+
+DROP POLICY IF EXISTS "Usuarios publican sus propias reseñas" ON public.radar_reviews;
+CREATE POLICY "Usuarios publican sus propias reseñas"
+  ON public.radar_reviews
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Usuarios eliminan sus propias reseñas" ON public.radar_reviews;
+CREATE POLICY "Usuarios eliminan sus propias reseñas"
+  ON public.radar_reviews
+  FOR DELETE
+  USING (auth.uid() = user_id);
+
+-- 5. Votaciones y Encuestas de la Comunidad (1 voto por usuario y encuesta)
+CREATE TABLE IF NOT EXISTS public.radar_poll_votes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  poll_id text NOT NULL,
+  option_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, poll_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_radar_poll_votes_poll_id
+  ON public.radar_poll_votes (poll_id);
+
+ALTER TABLE public.radar_poll_votes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Cualquiera puede ver resultados de encuestas" ON public.radar_poll_votes;
+CREATE POLICY "Cualquiera puede ver resultados de encuestas"
+  ON public.radar_poll_votes
+  FOR SELECT
+  USING (true);
+
+DROP POLICY IF EXISTS "Usuarios emiten su voto" ON public.radar_poll_votes;
+CREATE POLICY "Usuarios emiten su voto"
+  ON public.radar_poll_votes
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Usuarios cambian su voto" ON public.radar_poll_votes;
+CREATE POLICY "Usuarios cambian su voto"
+  ON public.radar_poll_votes
+  FOR UPDATE
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Usuarios retiran su voto" ON public.radar_poll_votes;
+CREATE POLICY "Usuarios retiran su voto"
+  ON public.radar_poll_votes
+  FOR DELETE
+  USING (auth.uid() = user_id);
+

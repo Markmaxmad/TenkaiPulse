@@ -9,6 +9,7 @@ export type NavFilterMode =
   | 'calendario'
   | 'directorio-az'
   | 'guias-manga'
+  | 'votaciones'
   | 'tema'
   | 'mi-lista'
   | 'mis-valoraciones';
@@ -76,12 +77,38 @@ export type StreamingPlatform =
 
 export interface AnimeTechnicalInfo {
   studios: string[];
+  creators?: string[];
   format?: string;
+  source?: string;
+  countryOfOrigin?: string;
+  nativeTitle?: string;
+  romajiTitle?: string;
+  isAdult?: boolean;
   durationMinutes?: number;
   seasonYear?: number;
   startYear?: number;
+  startMonth?: number;
+  startDay?: number;
   endYear?: number;
   popularityRank?: number;
+  ratedRank?: number;
+}
+
+export interface AnimeTagItem {
+  name: string;
+  rank?: number;
+  isSpoiler?: boolean;
+}
+
+export interface AnimeRecommendationItem {
+  id: number;
+  malId?: number;
+  title: string;
+  coverUrl?: string;
+  score: number;
+  format: string;
+  status: SeriesStatus;
+  episodes?: number | null;
 }
 
 export interface AnimeCharacterCredit {
@@ -159,6 +186,28 @@ export interface RatingEntry {
   updated_at: string;
 }
 
+export interface AnimeReviewEntry {
+  id: string;
+  user_id: string;
+  author_name: string;
+  anime_id: number;
+  anime_title: string;
+  rating: number;
+  headline: string;
+  body: string;
+  contains_spoilers: boolean;
+  created_at: string;
+}
+
+export interface ReviewPayload {
+  animeId: number;
+  animeTitle: string;
+  rating: number;
+  headline: string;
+  body: string;
+  containsSpoilers: boolean;
+}
+
 export interface ContributionPayload {
   animeId: number;
   animeTitle: string;
@@ -167,3 +216,34 @@ export interface ContributionPayload {
   suggestedChapter?: string;
   notes: string;
 }
+
+export interface PollOption {
+  id: string;
+  label: string;
+  subtitle?: string;
+  animeMalId: number;
+  seriesId?: string;
+}
+
+export interface CommunityPoll {
+  id: string;
+  title: string;
+  category: 'Shōnen' | 'Personajes' | 'Animación' | 'Antagonistas' | 'Deportes' | 'Seinen' | 'Música';
+  description: string;
+  featuredOnHome?: boolean;
+  options: PollOption[];
+}
+
+export interface PollOptionTally {
+  optionId: string;
+  votes: number;
+  percentage: number;
+}
+
+export interface PollVoteSummary {
+  pollId: string;
+  totalVotes: number;
+  userVoteOptionId: string | null;
+  tallies: Record<string, PollOptionTally>;
+}
+

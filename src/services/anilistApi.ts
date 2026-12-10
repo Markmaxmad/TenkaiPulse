@@ -2,7 +2,9 @@ import {
   AiringScheduleEntry,
   AniListRelationItem,
   AnimeCharacterCredit,
+  AnimeRecommendationItem,
   AnimeSeries,
+  AnimeTagItem,
   AnimeTechnicalInfo,
   SeriesStatus,
   StreamingPlatform,
@@ -99,6 +101,85 @@ export function translateFormatToEs(format?: string | null): string {
   return RELATION_FORMAT_ES[format] || format;
 }
 
+const SOURCE_ES_MAP: Record<string, string> = {
+  MANGA: 'Adaptado de Manga',
+  LIGHT_NOVEL: 'Adaptado de Novela ligera',
+  ORIGINAL: 'Obra original',
+  WEB_NOVEL: 'Adaptado de Novela web',
+  VISUAL_NOVEL: 'Adaptado de Novela visual',
+  VIDEO_GAME: 'Adaptado de Videojuego',
+  NOVEL: 'Adaptado de Novela',
+  OTHER: 'Adaptación mixta',
+};
+
+export function translateSourceToEs(source?: string | null): string {
+  if (!source) return 'Adaptado de Manga';
+  return SOURCE_ES_MAP[source] || source;
+}
+
+const TAG_ES_MAP: Record<string, string> = {
+  Magic: 'Magia',
+  'Dark Fantasy': 'Fantasía oscura',
+  'Super Power': 'Superpoderes',
+  Swordplay: 'Espadas',
+  Demons: 'Demonios',
+  Tragedy: 'Tragedia',
+  Revenge: 'Venganza',
+  Survival: 'Supervivencia',
+  'Coming of Age': 'Superación',
+  'Martial Arts': 'Artes marciales',
+  'Anti-Hero': 'Antihéroe',
+  School: 'Escolar',
+  'Ensemble Cast': 'Elenco coral',
+  'Male Protagonist': 'Protagonista masculino',
+  'Female Protagonist': 'Protagonista femenino',
+  Shounen: 'Shōnen',
+  Seinen: 'Seinen',
+  Shoujo: 'Shōjo',
+  Gore: 'Violencia explícita',
+  Conspiracy: 'Conspiración',
+  Politics: 'Política',
+  Pirates: 'Piratas',
+  Aliens: 'Extraterrestres',
+  Ghost: 'Fantasmas',
+  Volleyball: 'Voleibol',
+  Basketball: 'Baloncesto',
+  Football: 'Fútbol',
+  Military: 'Militar',
+  Dystopian: 'Distopía',
+  Isekai: 'Isekai',
+  Reincarnation: 'Reencarnación',
+  'Time Manipulation': 'Viajes en el tiempo',
+  Mythology: 'Mitología',
+  'Urban Fantasy': 'Fantasía urbana',
+  'Monster Boy': 'Monstruos',
+  Assassins: 'Asesinos',
+  Crime: 'Crimen',
+  Detective: 'Detectives',
+  Delinquents: 'Delincuentes',
+  Yakuza: 'Yakuza',
+  Work: 'Trabajo',
+  'Found Family': 'Familia elegida',
+  Rivalry: 'Rivalidad',
+  'Battle Royale': 'Supervivencia grupal',
+  'Historical': 'Histórico',
+  Samurai: 'Samurái',
+  Ninja: 'Ninja',
+  Space: 'Espacio',
+  Monsters: 'Monstruos',
+  Vampire: 'Vampiros',
+  Alchemy: 'Alquimia',
+  Cultivation: 'Artes místicas',
+  'Video Games': 'Videojuegos',
+  'Post-Apocalyptic': 'Postapocalíptico',
+  Philosophy: 'Filosófico',
+  Memory: 'Memoria',
+};
+
+export function translateTagToEs(name: string): string {
+  return TAG_ES_MAP[name] || GENRE_ES_MAP[name] || name;
+}
+
 interface RawAniListMedia {
   id: number;
   idMal?: number | null;
@@ -110,9 +191,12 @@ interface RawAniListMedia {
   synonyms?: string[] | null;
   status?: SeriesStatus | null;
   format?: string | null;
+  source?: string | null;
+  countryOfOrigin?: string | null;
+  isAdult?: boolean | null;
   duration?: number | null;
   seasonYear?: number | null;
-  startDate?: { year?: number | null } | null;
+  startDate?: { year?: number | null; month?: number | null; day?: number | null } | null;
   endDate?: { year?: number | null } | null;
   episodes?: number | null;
   averageScore?: number | null;
@@ -123,6 +207,12 @@ interface RawAniListMedia {
     allTime?: boolean | null;
   }> | null;
   genres?: string[];
+  tags?: Array<{
+    name?: string | null;
+    rank?: number | null;
+    isGeneralSpoiler?: boolean | null;
+    isMediaSpoiler?: boolean | null;
+  }> | null;
   description?: string | null;
   coverImage?: {
     extraLarge?: string | null;
@@ -144,6 +234,17 @@ interface RawAniListMedia {
   studios?: {
     nodes?: Array<{
       name?: string | null;
+    }>;
+  };
+  staff?: {
+    edges?: Array<{
+      role?: string | null;
+      node?: {
+        id: number;
+        name?: {
+          full?: string | null;
+        };
+      };
     }>;
   };
   characters?: {
@@ -168,6 +269,27 @@ interface RawAniListMedia {
           medium?: string | null;
         };
       }>;
+    }>;
+  };
+  recommendations?: {
+    nodes?: Array<{
+      rating?: number | null;
+      mediaRecommendation?: {
+        id: number;
+        idMal?: number | null;
+        format?: string | null;
+        status?: SeriesStatus | null;
+        episodes?: number | null;
+        averageScore?: number | null;
+        title?: {
+          romaji?: string | null;
+          english?: string | null;
+        };
+        coverImage?: {
+          extraLarge?: string | null;
+          large?: string | null;
+        };
+      } | null;
     }>;
   };
   relations?: {
@@ -229,10 +351,15 @@ const MEDIA_FRAGMENT = `
 const MEDIA_WITH_RELATIONS_FRAGMENT = `
   ${MEDIA_FRAGMENT}
   format
+  source
+  countryOfOrigin
+  isAdult
   duration
   seasonYear
   startDate {
     year
+    month
+    day
   }
   endDate {
     year
@@ -242,9 +369,26 @@ const MEDIA_WITH_RELATIONS_FRAGMENT = `
     type
     allTime
   }
+  tags {
+    name
+    rank
+    isGeneralSpoiler
+    isMediaSpoiler
+  }
   studios(isMain: true) {
     nodes {
       name
+    }
+  }
+  staff(sort: [RELEVANCE, ID], perPage: 10) {
+    edges {
+      role
+      node {
+        id
+        name {
+          full
+        }
+      }
     }
   }
   characters(sort: [ROLE, RELEVANCE, ID], perPage: 16) {
@@ -267,6 +411,27 @@ const MEDIA_WITH_RELATIONS_FRAGMENT = `
         }
         image {
           medium
+        }
+      }
+    }
+  }
+  recommendations(sort: [RATING_DESC, ID], perPage: 6) {
+    nodes {
+      rating
+      mediaRecommendation {
+        id
+        idMal
+        format
+        status
+        episodes
+        averageScore
+        title {
+          romaji
+          english
+        }
+        coverImage {
+          extraLarge
+          large
         }
       }
     }
@@ -824,24 +989,89 @@ function mapTechnicalInfo(media: RawAniListMedia): AnimeTechnicalInfo {
     .map((s) => s.name)
     .filter((name): name is string => Boolean(name));
 
+  const staffEdges = media.staff?.edges || [];
+  const creatorEdges = staffEdges.filter((edge) =>
+    /original creator|original story|story & art|author/i.test(edge.role || '')
+  );
+  const fallbackDirectorEdges = staffEdges.filter((edge) =>
+    /director/i.test(edge.role || '')
+  );
+  const chosenCreatorEdges =
+    creatorEdges.length > 0 ? creatorEdges : fallbackDirectorEdges.slice(0, 1);
+  const creators = Array.from(
+    new Set(
+      chosenCreatorEdges
+        .map((e) => e.node?.name?.full)
+        .filter((name): name is string => Boolean(name))
+    )
+  ).slice(0, 3);
+
   const popularRankObj =
     media.rankings?.find((r) => r.type === 'POPULAR' && r.allTime) ||
-    media.rankings?.find((r) => r.type === 'POPULAR') ||
-    media.rankings?.find((r) => r.type === 'RATED' && r.allTime);
+    media.rankings?.find((r) => r.type === 'POPULAR');
+
+  const ratedRankObj =
+    media.rankings?.find((r) => r.type === 'RATED' && r.allTime) ||
+    media.rankings?.find((r) => r.type === 'RATED');
 
   return {
     studios,
+    creators,
     format: media.format || undefined,
+    source: media.source || undefined,
+    countryOfOrigin: media.countryOfOrigin || undefined,
+    nativeTitle: media.title?.native || undefined,
+    romajiTitle: media.title?.romaji || undefined,
+    isAdult: media.isAdult ?? false,
     durationMinutes: media.duration ?? undefined,
     seasonYear: media.seasonYear ?? undefined,
     startYear: media.startDate?.year ?? media.seasonYear ?? undefined,
+    startMonth: media.startDate?.month ?? undefined,
+    startDay: media.startDate?.day ?? undefined,
     endYear: media.endDate?.year ?? undefined,
     popularityRank: popularRankObj?.rank ?? undefined,
+    ratedRank: ratedRankObj?.rank ?? undefined,
   };
 }
 
+function mapTags(media: RawAniListMedia): AnimeTagItem[] {
+  return (media.tags || [])
+    .filter((t): t is NonNullable<typeof t> & { name: string } => Boolean(t?.name))
+    .slice(0, 12)
+    .map((t) => ({
+      name: translateTagToEs(t.name),
+      rank: t.rank ?? undefined,
+      isSpoiler: Boolean(t.isGeneralSpoiler || t.isMediaSpoiler),
+    }));
+}
+
+function mapRecommendations(media: RawAniListMedia): AnimeRecommendationItem[] {
+  const nodes = media.recommendations?.nodes || [];
+  const seen = new Set<number>();
+  const items: AnimeRecommendationItem[] = [];
+
+  for (const node of nodes) {
+    const rec = node.mediaRecommendation;
+    if (!rec || seen.has(rec.id)) continue;
+    seen.add(rec.id);
+    items.push({
+      id: rec.id,
+      malId: rec.idMal ?? undefined,
+      title: rec.title?.english || rec.title?.romaji || 'Serie recomendada',
+      coverUrl: rec.coverImage?.extraLarge || rec.coverImage?.large || undefined,
+      score: rec.averageScore ? Number((rec.averageScore / 10).toFixed(1)) : 7.8,
+      format: translateFormatToEs(rec.format || 'TV'),
+      status: rec.status || 'FINISHED',
+      episodes: rec.episodes ?? null,
+    });
+    if (items.length >= 6) break;
+  }
+
+  return items;
+}
+
 /**
- * Carga relaciones completas, ficha técnica, reparto y tráiler oficial al abrir la página del anime.
+ * Carga relaciones completas, ficha técnica, reparto, recomendaciones y tráiler oficial al abrir la página del anime.
  */
 export async function fetchFullSeriesDetails(
   series: AnimeSeries,
@@ -855,7 +1085,10 @@ export async function fetchFullSeriesDetails(
   trailerChannelName?: string;
   technicalInfo?: AnimeTechnicalInfo;
   characters: AnimeCharacterCredit[];
+  tags: AnimeTagItem[];
+  recommendations: AnimeRecommendationItem[];
   synopsisEs?: string;
+  extendedSynopsisEs?: string;
 }> {
   const idVar = series.aniListId ? { id: series.aniListId } : { idMal: series.animeMalId };
   const query = `
@@ -876,13 +1109,17 @@ export async function fetchFullSeriesDetails(
         ? data.Media.trailer.id
         : undefined;
 
-    const [synopsisEs, resolvedTrailer] = await Promise.all([
+    const fullCleanedDesc = cleanAniListDescription(data.Media.description);
+
+    const [synopsisEs, extendedSynopsisEs, resolvedTrailer] = await Promise.all([
       !series.isCurated
         ? (() => {
-            const sourceText =
-              cleanAniListDescription(data.Media.description) || series.shortSynopsisSafe;
+            const sourceText = fullCleanedDesc || series.shortSynopsisSafe;
             return sourceText ? translateTextToSpanish(sourceText, signal) : Promise.resolve(undefined);
           })()
+        : Promise.resolve(undefined),
+      fullCleanedDesc
+        ? translateTextToSpanish(fullCleanedDesc, signal)
         : Promise.resolve(undefined),
       resolveSpanishTrailer(series, liveTrailerId, signal),
     ]);
@@ -896,7 +1133,10 @@ export async function fetchFullSeriesDetails(
       trailerChannelName: resolvedTrailer.channelName,
       technicalInfo: mapTechnicalInfo(data.Media),
       characters: mapCharacters(data.Media),
+      tags: mapTags(data.Media),
+      recommendations: mapRecommendations(data.Media),
       synopsisEs,
+      extendedSynopsisEs,
     };
   } catch {
     const fallbackTrailer = await resolveSpanishTrailer(series, series.trailerYoutubeId, signal);
@@ -908,6 +1148,8 @@ export async function fetchFullSeriesDetails(
       trailerIsSpanish: fallbackTrailer.isSpanishSource,
       trailerChannelName: fallbackTrailer.channelName,
       characters: [],
+      tags: [],
+      recommendations: [],
     };
   }
 }
@@ -987,3 +1229,58 @@ export async function fetchSeriesByIdOrMalId(
     return null;
   }
 }
+
+/**
+ * Obtiene portadas verticales oficiales de AniList para una lista de IDs MAL (encuestas, rankings).
+ */
+export async function fetchCoversByMalIds(
+  malIds: number[],
+  signal?: AbortSignal
+): Promise<Record<number, string>> {
+  const uniqueIds = Array.from(new Set(malIds.filter((id) => Number.isFinite(id) && id > 0))).sort(
+    (a, b) => a - b
+  );
+  if (uniqueIds.length === 0) return {};
+
+  const cacheKey = `poll_covers_${uniqueIds.join('_')}`;
+  const cached = readCache<Record<number, string>>(cacheKey);
+  if (cached) return cached;
+
+  const query = `
+    query ($malIds: [Int]) {
+      Page(page: 1, perPage: 30) {
+        media(idMal_in: $malIds, type: ANIME) {
+          idMal
+          coverImage {
+            extraLarge
+            large
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{
+      Page: {
+        media: Array<{
+          idMal?: number | null;
+          coverImage?: { extraLarge?: string | null; large?: string | null };
+        }>;
+      };
+    }>(query, { malIds: uniqueIds }, signal);
+
+    const map: Record<number, string> = {};
+    for (const item of data.Page.media || []) {
+      const url = item.coverImage?.extraLarge || item.coverImage?.large;
+      if (item.idMal && url) {
+        map[item.idMal] = url;
+      }
+    }
+    writeCache(cacheKey, map);
+    return map;
+  } catch {
+    return {};
+  }
+}
+

@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   Star,
+  Vote,
   X,
 } from 'lucide-react';
 import { CRUNCHYROLL_CATEGORIES, translateGenresToEs } from '../services/anilistApi';
@@ -153,7 +154,8 @@ export function Header({
   const isCategoriesMode =
     navMode === 'tema' ||
     navMode === 'calendario' ||
-    navMode === 'directorio-az';
+    navMode === 'directorio-az' ||
+    navMode === 'votaciones';
 
   const trimmedQuery = searchQuery.trim();
 
@@ -284,6 +286,20 @@ export function Header({
                         >
                           <Calendar className="h-4 w-4 text-emerald-400 shrink-0" />
                           <span>Calendario de lanzamientos</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleModeSelect('votaciones')}
+                          className={`flex w-full items-center gap-3 rounded px-3 py-2.5 text-left text-sm transition-colors ${
+                            navMode === 'votaciones'
+                              ? 'bg-[#23252B] text-white font-semibold'
+                              : 'text-[#DADADA] hover:bg-[#23252B]/80 hover:text-white'
+                          }`}
+                        >
+                          <Vote className="h-4 w-4 text-[#C084FC] shrink-0" />
+                          <span>Votaciones de la Comunidad</span>
                         </button>
                       </div>
 
@@ -832,6 +848,14 @@ export function Header({
                     className="min-h-[44px] rounded-lg bg-[#23252B]/70 px-3 text-left text-sm font-semibold text-[#C084FC] hover:bg-[#23252B]"
                   >
                     Ver todo A-Z
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeSelect('votaciones')}
+                    className="col-span-2 flex min-h-[44px] items-center gap-2 rounded-lg border border-[#7C3AED]/40 bg-[#7C3AED]/15 px-3 text-left text-sm font-semibold text-[#E9D5FF] hover:bg-[#7C3AED] hover:text-white"
+                  >
+                    <Vote className="h-4 w-4 shrink-0" />
+                    <span>Votaciones de la Comunidad</span>
                   </button>
                 </div>
               </div>

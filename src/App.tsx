@@ -17,17 +17,21 @@ import { DirectoryAZView } from './components/DirectoryAZView';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroCarousel } from './components/HeroCarousel';
+import { HomePollsSection } from './components/HomePollsSection';
 import { LoginBenefitsBlock } from './components/LoginBenefitsBlock';
 import { MissionTitleBanner } from './components/MissionTitleBanner';
 import { NewsSectionView } from './components/NewsSectionView';
+import { PollsPageView } from './components/PollsPageView';
 import { RadarIntroStage, RadarLoaderInline } from './components/RadarIntro';
 import { SearchResultsView } from './components/SearchResultsView';
 import { SeriesCard } from './components/SeriesCard';
 import { WeeklyCalendarView } from './components/WeeklyCalendarView';
+import { COMMUNITY_POLLS } from './data/pollsCatalog';
 import { SERIES_CATALOG } from './data/seriesCatalog';
 import { rankAndFilterSearchResults } from './utils/searchMatch';
 import {
   fetchAnimeByTheme,
+  fetchCoversByMalIds,
   fetchReleasingAnime,
   fetchSeriesByIdOrMalId,
   fetchUpcomingAnime,
@@ -36,6 +40,11 @@ import {
   searchAnimeAniList,
 } from './services/anilistApi';
 import { fetchAnimeNews } from './services/newsApi';
+import {
+  buildEmptyPollSummaries,
+  castPollVote,
+  fetchAllPollsSummary,
+} from './services/pollsService';
 import {
   addToWatchlist,
   deleteUserRating,
@@ -50,8 +59,10 @@ import {
   AiringScheduleEntry,
   AniListRelationItem,
   AnimeNewsItem,
+  AnimeRecommendationItem,
   AnimeSeries,
   NavFilterMode,
+  PollVoteSummary,
   RatingEntry,
   ThemeFilter,
   WatchlistEntry,
@@ -88,6 +99,10 @@ function parseAnimeIdFromHash(hash: string): number | null {
 
 function isLoginHash(hash: string): boolean {
   return /^#\/login(?:\/|\?|$)/.test(hash);
+}
+
+function isPollsHash(hash: string): boolean {
+  return /^#\/votaciones(?:\/|\?|$)/.test(hash);
 }
 
 function parseSearchQueryFromHash(hash: string): string | null {
@@ -145,9 +160,11 @@ export default function App() {
   const [newsItems, setNewsItems] = useState<AnimeNewsItem[]>([]);
   const [loadingNews, setLoadingNews] = useState(false);
 
-  const [navMode, setNavMode] = useState<NavFilterMode>(() =>
-    parseSearchQueryFromHash(window.location.hash) !== null ? 'buscar' : 'inicio'
-  );
+  const [navMode, setNavMode] = useState<NavFilterMode>(() => {
+    if (isPollsHash(window.location.hash)) return 'votaciones';
+    if (parseSearchQueryFromHash(window.location.hash) !== null) return 'buscar';
+    return 'inicio';
+  });
   const [selectedTheme, setSelectedTheme] = useState<ThemeFilter | null>(null);
   const [themeResults, setThemeResults] = useState<AnimeSeries[]>([]);
   const [loadingTheme, setLoadingTheme] = useState(false);
@@ -164,7 +181,9 @@ export default function App() {
   // Pantalla de radar inicial centrada con el logotipo buscando señal antes de mostrar los animes
   const [showRadarIntro, setShowRadarIntro] = useState<boolean>(() => {
     const hash = window.location.hash;
-    if (parseAnimeIdFromHash(hash) !== null || isLoginHash(hash)) return false;
+    if (parseAnimeIdFromHash(hash) !== null || isLoginHash(hash) || isPollsHash(hash)) {
+      return false;
+    }
     return true;
   });
 
@@ -190,6 +209,16 @@ export default function App() {
   );
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+
+  // Estado de Votaciones y Encuestas de la Comunidad (Supabase radar_poll_votes)
+  const [pollSummaries, setPollSummaries] = useState<Record<string, PollVoteSummary>>(() =>
+    buildEmptyPollSummaries()
+  );
+  const [loadingPolls, setLoadingPolls] = useState<boolean>(true);
+  const [votingPollId, setVotingPollId] = useState<string | null>(null);
+  const [votingOptionId, setVotingOptionId] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
+  const [extraPollCoversByMalId, setExtraPollCoversByMalId] = useState<Record<number, string>>({});
 
   const savedScrollYRef = useRef<number>(0);
   const returnHashAfterAuthRef = useRef<string>('');
@@ -296,6 +325,45 @@ export default function App() {
 
     return () => controller.abort();
   }, []);
+
+  // Cargar votos reales de encuestas de la comunidad desde Supabase
+  useEffect(() => {
+    let active = true;
+    setLoadingPolls(true);
+    fetchAllPollsSummary(user?.id ?? null)
+      .then((summaries) => {
+        if (active) {
+          setPollSummaries(summaries);
+          setLoadingPolls(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoadingPolls(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  // Hidratar portadas verticales de AniList para nominados fuera del catálogo base
+  useEffect(() => {
+    const controller = new AbortController();
+    const knownMalIds = new Set(curatedCatalog.map((s) => s.animeMalId));
+    const missingMalIds = COMMUNITY_POLLS.flatMap((p) => p.options.map((o) => o.animeMalId)).filter(
+      (id) => !knownMalIds.has(id)
+    );
+    if (missingMalIds.length === 0) return;
+
+    fetchCoversByMalIds(missingMalIds, controller.signal)
+      .then((map) => {
+        if (!controller.signal.aborted && Object.keys(map).length > 0) {
+          setExtraPollCoversByMalId(map);
+        }
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [curatedCatalog]);
 
   // Cargar Calendario Semanal real cuando el usuario entra a "calendario"
   useEffect(() => {
@@ -598,11 +666,19 @@ export default function App() {
         return;
       }
 
+      if (isPollsHash(window.location.hash)) {
+        setSelectedSeries(null);
+        setLoadingHashSeries(false);
+        setNavMode('votaciones');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       const hashId = parseAnimeIdFromHash(window.location.hash);
       if (hashId === null) {
         setSelectedSeries(null);
         setLoadingHashSeries(false);
-        setNavMode((prev) => (prev === 'buscar' ? 'inicio' : prev));
+        setNavMode((prev) => (prev === 'buscar' || prev === 'votaciones' ? 'inicio' : prev));
         const targetY = savedScrollYRef.current;
         window.requestAnimationFrame(() => {
           window.scrollTo({ top: targetY, behavior: 'auto' });
@@ -650,6 +726,7 @@ export default function App() {
     if (
       parseAnimeIdFromHash(window.location.hash) !== null ||
       isLoginHash(window.location.hash) ||
+      isPollsHash(window.location.hash) ||
       parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       syncFromHash();
@@ -671,9 +748,14 @@ export default function App() {
     setLoginPageOpen(false);
     setAuthMessage(null);
     setLoadingHashSeries(false);
-    if (
+    if (mode === 'votaciones') {
+      if (window.location.hash !== '#/votaciones') {
+        window.location.hash = '#/votaciones';
+      }
+    } else if (
       window.location.hash.startsWith('#/anime/') ||
       isLoginHash(window.location.hash) ||
+      isPollsHash(window.location.hash) ||
       parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       window.history.replaceState(
@@ -714,6 +796,7 @@ export default function App() {
     if (
       window.location.hash.startsWith('#/anime/') ||
       isLoginHash(window.location.hash) ||
+      isPollsHash(window.location.hash) ||
       parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       window.history.replaceState(
@@ -787,6 +870,52 @@ export default function App() {
     });
   };
 
+  const handleSelectRecommendation = useCallback(
+    (rec: AnimeRecommendationItem) => {
+      const existing = allCombinedPool.find(
+        (item) =>
+          item.aniListId === rec.id ||
+          (rec.malId && item.animeMalId === rec.malId) ||
+          item.animeMalId === rec.id
+      );
+      if (existing) {
+        openAnimePage(existing);
+        return;
+      }
+
+      openAnimePage({
+        id: `al-${rec.id}`,
+        aniListId: rec.id,
+        animeMalId: rec.malId || rec.id,
+        title: rec.title,
+        status: rec.status,
+        nextAiringEpisode: null,
+        hypeScore: Math.round((rec.score || 8.0) * 10),
+        malScore: rec.score || 8.0,
+        demographics: [],
+        genres: [],
+        shortSynopsisSafe: 'Ficha recomendada sincronizada desde AniList.',
+        coverUrl: rec.coverUrl,
+        backdropUrl: rec.coverUrl,
+        mangaBridge: {
+          volumeLabel: 'Obra base',
+          chapterLabel: rec.status === 'RELEASING' ? 'En emisión' : 'Finalizado',
+          format: 'Manga',
+          totalEpisodes: rec.episodes ?? null,
+          rows: [],
+        },
+        fillerGuide: {
+          canonPercentage: 100,
+          fillerPercentage: 0,
+          isFillerFree: true,
+          skippableEpisodes: [],
+        },
+        isCurated: false,
+      });
+    },
+    [allCombinedPool, openAnimePage]
+  );
+
   const navigateToAuthPage = useCallback(
     (mode: 'login' | 'register' = 'login', message: string | null = null) => {
       if (!isLoginHash(window.location.hash)) {
@@ -812,7 +941,12 @@ export default function App() {
     const returnHash = returnHashAfterAuthRef.current;
     returnHashAfterAuthRef.current = '';
 
-    if (returnHash && returnHash.startsWith('#/anime/')) {
+    if (
+      returnHash &&
+      (returnHash.startsWith('#/anime/') ||
+        isPollsHash(returnHash) ||
+        parseSearchQueryFromHash(returnHash) !== null)
+    ) {
       window.location.hash = returnHash;
     } else {
       window.history.replaceState(
@@ -906,6 +1040,36 @@ export default function App() {
       setRatings((prev) => prev.filter((item) => item.anime_id !== targetId));
     },
     [user, ratings]
+  );
+
+  const handleVotePoll = useCallback(
+    async (pollId: string, optionId: string) => {
+      if (!user) {
+        navigateToAuthPage(
+          'login',
+          'Inicia sesión para registrar tu voto en las encuestas de la comunidad.'
+        );
+        return;
+      }
+
+      setPollError(null);
+      setVotingPollId(pollId);
+      setVotingOptionId(optionId);
+      try {
+        const updated = await castPollVote(user, pollId, optionId);
+        setPollSummaries(updated);
+      } catch (err) {
+        setPollError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo registrar tu voto en este momento.'
+        );
+      } finally {
+        setVotingPollId(null);
+        setVotingOptionId(null);
+      }
+    },
+    [user, navigateToAuthPage]
   );
 
   const searchMatches = useMemo(() => {
@@ -1074,6 +1238,7 @@ export default function App() {
               ) : activeAnimePageSeries ? (
                 <AnimeDetailPage
                   series={activeAnimePageSeries}
+                  allPool={allCombinedPool}
                   nowMs={nowMs}
                   spoilerFreeMode={spoilerFreeMode}
                   user={user}
@@ -1084,6 +1249,15 @@ export default function App() {
                   onDeleteRating={handleDeleteRating}
                   onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
                   onSelectRelatedAnime={handleSelectRelatedAnime}
+                  onSelectRecommendation={handleSelectRecommendation}
+                  onSelectCategory={handleSelectTheme}
+                  onSelectNavMode={handleSelectNavMode}
+                  extraCoversByMalId={extraPollCoversByMalId}
+                  pollSummaries={pollSummaries}
+                  votingPollId={votingPollId}
+                  votingOptionId={votingOptionId}
+                  pollError={pollError}
+                  onVotePoll={handleVotePoll}
                 />
               ) : navMode === 'buscar' ? (
                 <SearchResultsView
@@ -1093,6 +1267,20 @@ export default function App() {
                   nowMs={nowMs}
                   onSubmitQuery={handleSubmitSearch}
                   onSelectSeries={openAnimePage}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
+              ) : navMode === 'votaciones' ? (
+                <PollsPageView
+                  user={user}
+                  allPool={allCombinedPool}
+                  extraCoversByMalId={extraPollCoversByMalId}
+                  pollSummaries={pollSummaries}
+                  loadingPolls={loadingPolls}
+                  votingPollId={votingPollId}
+                  votingOptionId={votingOptionId}
+                  pollError={pollError}
+                  onVote={handleVotePoll}
+                  onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
                   onBackHome={() => handleSelectNavMode('inicio')}
                 />
               ) : navMode === 'calendario' ? (
@@ -1324,6 +1512,17 @@ export default function App() {
                       />
                     )}
 
+                    <HomePollsSection
+                      allPool={allCombinedPool}
+                      extraCoversByMalId={extraPollCoversByMalId}
+                      pollSummaries={pollSummaries}
+                      votingPollId={votingPollId}
+                      votingOptionId={votingOptionId}
+                      pollError={pollError}
+                      onVote={handleVotePoll}
+                      onExploreMorePolls={() => handleSelectNavMode('votaciones')}
+                    />
+
                     <CarouselRow
                       id="puente-manga"
                       title="Puente al Manga (¿Dónde continuar?)"
@@ -1354,7 +1553,20 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <Footer onSelectNavMode={handleSelectNavMode} />
+      <Footer
+        user={user}
+        spoilerFreeMode={spoilerFreeMode}
+        onToggleSpoilerFree={() => setSpoilerFreeMode((prev) => !prev)}
+        onSelectNavMode={handleSelectNavMode}
+        onOpenAuth={(mode = 'login') => navigateToAuthPage(mode, null)}
+        onOpenContribute={() => {
+          if (activeAnimePageSeries) {
+            document.getElementById('section-contributions')?.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            handleSelectNavMode('guias-manga');
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import {
+  AnimeReviewEntry,
   AnimeSeries,
   ContributionPayload,
   RatingEntry,
+  ReviewPayload,
   WatchlistEntry,
 } from '../types/series';
 
@@ -150,6 +152,83 @@ export async function submitCommunityContribution(
     suggested_chapter: payload.suggestedChapter?.trim().slice(0, 80) || null,
     notes,
   });
+
+  if (error) throw error;
+}
+
+export async function fetchAnimeReviews(animeId: number): Promise<AnimeReviewEntry[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('radar_reviews')
+    .select(
+      'id, user_id, author_name, anime_id, anime_title, rating, headline, body, contains_spoilers, created_at'
+    )
+    .eq('anime_id', animeId)
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    // Si la tabla aún no fue creada en Supabase, degradar limpiamente sin romper la ficha
+    return [];
+  }
+  return (data || []) as AnimeReviewEntry[];
+}
+
+export async function submitAnimeReview(
+  user: User,
+  payload: ReviewPayload
+): Promise<AnimeReviewEntry> {
+  if (!supabase) throw new Error('Supabase no configurado.');
+  const headline = payload.headline.trim().slice(0, 120);
+  const body = payload.body.trim().slice(0, 1200);
+  const clampedRating = Math.max(1, Math.min(10, Math.round(payload.rating)));
+
+  if (headline.length < 3) {
+    throw new Error('Escribe un título de al menos 3 caracteres.');
+  }
+  if (body.length < 10) {
+    throw new Error('Tu reseña debe tener al menos 10 caracteres.');
+  }
+
+  const rawMetaName =
+    (user.user_metadata?.full_name as string | undefined) ||
+    (user.user_metadata?.name as string | undefined) ||
+    user.email?.split('@')[0] ||
+    'Fan de Tenkai';
+  const authorName = rawMetaName.trim().slice(0, 48) || 'Fan de Tenkai';
+
+  const { data, error } = await supabase
+    .from('radar_reviews')
+    .insert({
+      user_id: user.id,
+      author_name: authorName,
+      anime_id: payload.animeId,
+      anime_title: payload.animeTitle.trim().slice(0, 200),
+      rating: clampedRating,
+      headline,
+      body,
+      contains_spoilers: Boolean(payload.containsSpoilers),
+    })
+    .select(
+      'id, user_id, author_name, anime_id, anime_title, rating, headline, body, contains_spoilers, created_at'
+    )
+    .single();
+
+  if (error) {
+    throw new Error(
+      'No se pudo publicar la reseña todavía. Verifica que la tabla radar_reviews esté creada en Supabase.'
+    );
+  }
+  return data as AnimeReviewEntry;
+}
+
+export async function deleteAnimeReview(user: User, reviewId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase no configurado.');
+  const { error } = await supabase
+    .from('radar_reviews')
+    .delete()
+    .eq('id', reviewId)
+    .eq('user_id', user.id);
 
   if (error) throw error;
 }

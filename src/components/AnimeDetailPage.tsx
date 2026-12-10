@@ -1,53 +1,72 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  Compass,
   ExternalLink,
+  Eye,
+  Film,
   GitBranch,
   Info,
   Layers,
   Loader2,
+  MessageSquarePlus,
   PencilLine,
   Play,
   Plus,
+  Sparkles,
   Star,
+  Trash2,
   TrendingUp,
   Tv,
   Users,
+  Vote,
 } from 'lucide-react';
+import { findRelevantPollForSeries } from '../data/pollsCatalog';
 import { getTenkaiVaultUrl } from '../data/seriesCatalog';
 import {
+  CRUNCHYROLL_CATEGORIES,
   fetchFullSeriesDetails,
   translateFormatToEs,
   translateGenresToEs,
+  translateSourceToEs,
 } from '../services/anilistApi';
 import { fetchMangaCoverWithFallback } from '../services/imageLoader';
 import { getVerifiedSpanishTrailerSync } from '../services/spanishTrailers';
 import { looksSpanish, translateTextToSpanish } from '../services/translateEs';
 import {
+  deleteAnimeReview,
+  fetchAnimeReviews,
   getSeriesNumericKey,
+  submitAnimeReview,
   submitCommunityContribution,
 } from '../services/supabaseClient';
 import {
   AniListRelationItem,
   AnimeCharacterCredit,
+  AnimeRecommendationItem,
+  AnimeReviewEntry,
   AnimeSeries,
+  AnimeTagItem,
   AnimeTechnicalInfo,
+  NavFilterMode,
+  PollVoteSummary,
   StreamingPlatform,
+  ThemeFilter,
 } from '../types/series';
 import { getCountdownFromAiringAt } from '../utils/countdown';
 import { CoverImage } from './CoverImage';
 import { PlatformBadges } from './PlatformBadges';
+import { PollCard } from './PollCard';
 
 type CoverMode = 'anime' | 'manga';
 
 interface AnimeDetailPageProps {
   series: AnimeSeries;
+  allPool: AnimeSeries[];
   nowMs: number;
   spoilerFreeMode: boolean;
   user: User | null;
@@ -58,6 +77,15 @@ interface AnimeDetailPageProps {
   onDeleteRating: (series: AnimeSeries) => Promise<void>;
   onRequireAuth: (message: string) => void;
   onSelectRelatedAnime: (relation: AniListRelationItem) => void;
+  onSelectRecommendation: (rec: AnimeRecommendationItem) => void;
+  onSelectCategory: (theme: ThemeFilter) => void;
+  onSelectNavMode: (mode: NavFilterMode) => void;
+  extraCoversByMalId: Record<number, string>;
+  pollSummaries: Record<string, PollVoteSummary>;
+  votingPollId: string | null;
+  votingOptionId: string | null;
+  pollError: string | null;
+  onVotePoll: (pollId: string, optionId: string) => void;
 }
 
 const RELATION_LABEL_ES: Record<AniListRelationItem['relationType'], string> = {
@@ -99,8 +127,45 @@ function sanitizeYoutubeId(id?: string): string | null {
   return /^[A-Za-z0-9_-]{6,20}$/.test(trimmed) ? trimmed : null;
 }
 
+const MONTHS_ES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+const COUNTRY_ES_MAP: Record<string, { country: string; language: string }> = {
+  JP: { country: 'Japón', language: 'Japonés' },
+  KR: { country: 'Corea del Sur', language: 'Coreano' },
+  CN: { country: 'China', language: 'Chino' },
+  TW: { country: 'Taiwán', language: 'Chino' },
+};
+
+function formatSpanishDate(info?: AnimeTechnicalInfo, isUpcoming?: boolean): string {
+  if (!info?.startYear) {
+    return isUpcoming ? 'Por confirmar' : 'Estreno registrado en AniList';
+  }
+  if (info.startDay && info.startMonth && MONTHS_ES[info.startMonth - 1]) {
+    return `${info.startDay} de ${MONTHS_ES[info.startMonth - 1]} de ${info.startYear}`;
+  }
+  if (info.startMonth && MONTHS_ES[info.startMonth - 1]) {
+    const monthName = MONTHS_ES[info.startMonth - 1];
+    return `${monthName.charAt(0).toUpperCase()}${monthName.slice(1)} de ${info.startYear}`;
+  }
+  return `${info.startYear}`;
+}
+
 export function AnimeDetailPage({
   series,
+  allPool,
   nowMs,
   spoilerFreeMode,
   user,
@@ -111,6 +176,15 @@ export function AnimeDetailPage({
   onDeleteRating,
   onRequireAuth,
   onSelectRelatedAnime,
+  onSelectRecommendation,
+  onSelectCategory,
+  onSelectNavMode,
+  extraCoversByMalId,
+  pollSummaries,
+  votingPollId,
+  votingOptionId,
+  pollError,
+  onVotePoll,
 }: AnimeDetailPageProps) {
   const [coverMode, setCoverMode] = useState<CoverMode>('anime');
   const [mangaCoverUrl, setMangaCoverUrl] = useState<string | undefined>(series.mangaCoverUrl);
@@ -129,6 +203,10 @@ export function AnimeDetailPage({
   const [trailerThumbFailed, setTrailerThumbFailed] = useState(false);
   const [technicalInfo, setTechnicalInfo] = useState<AnimeTechnicalInfo | undefined>(undefined);
   const [characters, setCharacters] = useState<AnimeCharacterCredit[]>([]);
+  const [showAllCharacters, setShowAllCharacters] = useState(false);
+  const [tags, setTags] = useState<AnimeTagItem[]>([]);
+  const [recommendations, setRecommendations] = useState<AnimeRecommendationItem[]>([]);
+  const [extendedSynopsis, setExtendedSynopsis] = useState<string | null>(null);
   const [translatedSynopsis, setTranslatedSynopsis] = useState<string | null>(null);
   const [translatingSynopsis, setTranslatingSynopsis] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -139,6 +217,21 @@ export function AnimeDetailPage({
   const [savingWatchlist, setSavingWatchlist] = useState(false);
   const [savingRating, setSavingRating] = useState(false);
   const [imdbError, setImdbError] = useState<string | null>(null);
+
+  // Estado reseñas de la comunidad (Supabase radar_reviews)
+  const [reviews, setReviews] = useState<AnimeReviewEntry[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewFormOpen, setReviewFormOpen] = useState(false);
+  const [reviewScore, setReviewScore] = useState<number>(userRating ?? 9);
+  const [reviewHeadline, setReviewHeadline] = useState('');
+  const [reviewBody, setReviewBody] = useState('');
+  const [reviewHasSpoiler, setReviewHasSpoiler] = useState(false);
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState<string | null>(null);
+  const [revealedSpoilerReviewIds, setRevealedSpoilerReviewIds] = useState<Record<string, boolean>>(
+    {}
+  );
 
   // Estado formulario de aportes comunitarios
   const [contributionOpen, setContributionOpen] = useState(false);
@@ -151,16 +244,6 @@ export function AnimeDetailPage({
   const [submittingContribution, setSubmittingContribution] = useState(false);
   const [contributionFeedback, setContributionFeedback] = useState<string | null>(null);
   const [contributionError, setContributionError] = useState<string | null>(null);
-  const charactersTrackRef = useRef<HTMLDivElement>(null);
-
-  const scrollCharactersTrack = (direction: 'left' | 'right') => {
-    if (!charactersTrackRef.current) return;
-    const distance = Math.max(260, charactersTrackRef.current.clientWidth * 0.72);
-    charactersTrackRef.current.scrollBy({
-      left: direction === 'left' ? -distance : distance,
-      behavior: 'smooth',
-    });
-  };
 
   const isReleasing = series.status === 'RELEASING';
   const isUpcoming = series.status === 'NOT_YET_RELEASED';
@@ -183,26 +266,42 @@ export function AnimeDetailPage({
     setTrailerThumbFailed(false);
     setTechnicalInfo(undefined);
     setCharacters([]);
+    setShowAllCharacters(false);
+    setTags([]);
+    setRecommendations([]);
+    setExtendedSynopsis(null);
     setTranslatedSynopsis(null);
     setTranslatingSynopsis(false);
     setRatingOpen(false);
     setHoverRating(0);
     setImdbError(null);
+    setReviewFormOpen(false);
+    setReviewScore(userRating ?? 9);
+    setReviewHeadline('');
+    setReviewBody('');
+    setReviewHasSpoiler(false);
+    setReviewError(null);
+    setReviewSuccess(null);
+    setRevealedSpoilerReviewIds({});
     setContributionOpen(false);
     setContributionFeedback(null);
     setContributionError(null);
-  }, [series.id, series.mangaCoverUrl, series.relations, series.platforms, series.trailerYoutubeId]);
+  }, [series.id, series.mangaCoverUrl, series.relations, series.platforms, series.trailerYoutubeId, userRating]);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoadingDetails(true);
+    setLoadingReviews(true);
+
+    const numericId = getSeriesNumericKey(series);
 
     Promise.all([
       fetchFullSeriesDetails(series, controller.signal),
       !series.mangaCoverUrl && series.mangaMalId
         ? fetchMangaCoverWithFallback(series.mangaMalId)
         : Promise.resolve(series.mangaCoverUrl),
-    ]).then(([details, fallbackMangaCover]) => {
+      fetchAnimeReviews(numericId).catch(() => [] as AnimeReviewEntry[]),
+    ]).then(([details, fallbackMangaCover, loadedReviews]) => {
       if (!controller.signal.aborted) {
         if (details.relations.length > 0) setRelations(details.relations);
         if (details.platforms.length > 0) setPlatforms(details.platforms);
@@ -211,10 +310,15 @@ export function AnimeDetailPage({
         setTrailerChannelName(details.trailerChannelName);
         if (details.technicalInfo) setTechnicalInfo(details.technicalInfo);
         if (details.characters.length > 0) setCharacters(details.characters);
+        if (details.tags.length > 0) setTags(details.tags);
+        if (details.recommendations.length > 0) setRecommendations(details.recommendations);
         if (details.synopsisEs) setTranslatedSynopsis(details.synopsisEs);
+        if (details.extendedSynopsisEs) setExtendedSynopsis(details.extendedSynopsisEs);
         const resolvedMangaCover = details.mangaCoverUrl || fallbackMangaCover;
         if (resolvedMangaCover) setMangaCoverUrl(resolvedMangaCover);
+        setReviews(loadedReviews);
         setLoadingDetails(false);
+        setLoadingReviews(false);
       }
     });
 
@@ -809,634 +913,1367 @@ export function AnimeDetailPage({
           />
         </section>
 
-        {/* Sinopsis y estado en tiempo real */}
-        <section className="relative z-20 mt-5 border-b border-white/[0.06] pb-6">
-          <div className="min-w-0 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm font-semibold">
-              <span
-                className={
-                  isReleasing
-                    ? 'text-emerald-400'
-                    : isUpcoming
-                    ? 'text-amber-300'
-                    : 'text-zinc-300'
-                }
-              >
-                {statusLabel}
-              </span>
+        {/* Cuerpo estilo IMDb debajo del Hero Compacto: 68% Columna Principal + 32% Barra Lateral */}
+        <div className="relative z-20 mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
+          {/* COLUMNA PRINCIPAL (IZQUIERDA ~68%) */}
+          <div className="min-w-0 space-y-10">
+            {/* 1. Sinopsis y Creadores */}
+            <section
+              aria-labelledby="section-synopsis-credits"
+              className="rounded-xl border border-[#27272A] bg-[#141519] p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm font-semibold">
+                <span
+                  className={
+                    isReleasing
+                      ? 'text-emerald-400'
+                      : isUpcoming
+                      ? 'text-amber-300'
+                      : 'text-zinc-300'
+                  }
+                >
+                  {statusLabel}
+                </span>
 
-              {countdown && (
-                <>
-                  <span className="text-zinc-600" aria-hidden="true">•</span>
-                  <span className="font-mono text-emerald-300 tabular-nums">
-                    Ep. {series.nextAiringEpisode?.episode} en {countdown.medium} ({countdown.localFullDateLabel})
+                {countdown && (
+                  <>
+                    <span className="text-zinc-600" aria-hidden="true">•</span>
+                    <span className="font-mono text-emerald-300 tabular-nums">
+                      Ep. {series.nextAiringEpisode?.episode} en {countdown.medium} ({countdown.localFullDateLabel})
+                    </span>
+                  </>
+                )}
+
+                {series.altTitle && series.altTitle !== series.title && (
+                  <>
+                    <span className="text-zinc-600" aria-hidden="true">•</span>
+                    <span className="font-normal text-zinc-400">{series.altTitle}</span>
+                  </>
+                )}
+              </div>
+
+              <p id="section-synopsis-credits" className="text-sm sm:text-[15px] leading-relaxed text-zinc-200">
+                {synopsis}
+              </p>
+
+              {/* Línea de créditos clave con borde superior sutil */}
+              <div className="grid grid-cols-1 gap-3 border-t border-zinc-800 pt-4 text-xs sm:grid-cols-3 sm:gap-4">
+                <div>
+                  <span className="block text-[11px] font-medium text-zinc-400">
+                    Creador original / Dirección
                   </span>
-                </>
-              )}
+                  <span className="mt-0.5 block font-semibold text-white">
+                    {technicalInfo?.creators?.length
+                      ? technicalInfo.creators.join(', ')
+                      : loadingDetails
+                      ? 'Sincronizando...'
+                      : 'Según obra original'}
+                  </span>
+                </div>
 
-              {series.altTitle && series.altTitle !== series.title && (
-                <>
-                  <span className="text-zinc-600" aria-hidden="true">•</span>
-                  <span className="font-normal text-zinc-400">{series.altTitle}</span>
-                </>
-              )}
-            </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-zinc-400">
+                    Estudio de animación
+                  </span>
+                  <span className="mt-0.5 block font-semibold text-white">
+                    {technicalInfo?.studios?.length
+                      ? technicalInfo.studios.join(', ')
+                      : loadingDetails
+                      ? 'Sincronizando...'
+                      : 'Por confirmar'}
+                  </span>
+                </div>
 
-            <p className="max-w-4xl text-sm leading-relaxed text-zinc-300">
-              {synopsis}
-            </p>
-          </div>
-        </section>
-
-        {/* Secciones Inferiores Integradas */}
-        <div className="mt-8 space-y-12">
-          {/* Ficha Técnica y Personajes Principales (estilo IMDb) */}
-          <section aria-labelledby="section-technical-cast" className="space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="section-technical-cast"
-                className="flex items-center gap-2.5 font-display text-xl sm:text-2xl font-bold text-white"
-              >
-                <Users className="h-5 w-5 text-[#9333EA]" />
-                <span>Ficha Técnica y Personajes Principales</span>
-              </h2>
-              {loadingDetails && <Loader2 className="h-4 w-4 animate-spin text-[#9333EA]" />}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Estudio</p>
-                <p className="mt-1 font-display text-sm sm:text-base font-bold text-white truncate">
-                  {technicalInfo?.studios?.length
-                    ? technicalInfo.studios.join(', ')
-                    : loadingDetails
-                    ? 'Cargando...'
-                    : 'Por confirmar'}
-                </p>
+                <div>
+                  <span className="block text-[11px] font-medium text-zinc-400">
+                    Temporadas / Episodios
+                  </span>
+                  <span className="mt-0.5 block font-mono font-semibold text-zinc-200 tabular-nums">
+                    {seasonsSummary}
+                  </span>
+                </div>
               </div>
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Formato</p>
-                <p className="mt-1 font-display text-sm sm:text-base font-bold text-white">
-                  {technicalInfo?.format
-                    ? FORMAT_TECH_ES[technicalInfo.format] || technicalInfo.format
-                    : 'Serie TV'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Duración</p>
-                <p className="mt-1 font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                  {technicalInfo?.durationMinutes
-                    ? `${technicalInfo.durationMinutes} min / ep`
-                    : '24 min aprox.'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Año de estreno</p>
-                <p className="mt-1 font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                  {technicalInfo?.startYear ?? technicalInfo?.seasonYear ?? '—'}
-                </p>
-              </div>
-            </div>
+            </section>
 
-            {characters.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-display text-sm sm:text-base font-semibold text-zinc-200">
-                    Personajes Principales
-                  </h3>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => scrollCharactersTrack('left')}
-                      aria-label="Desplazar personajes a la izquierda"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#121216] text-zinc-400 transition-colors hover:border-[#9333EA]/50 hover:bg-[#8B5CF6]/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+            {/* 2. Episodios y Puente al Manga (Estilo "Episodes" de IMDb) */}
+            <section aria-labelledby="section-manga-bridge" className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2
+                      id="section-manga-bridge"
+                      className="font-display text-xl sm:text-2xl font-bold text-white"
                     >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => scrollCharactersTrack('right')}
-                      aria-label="Desplazar personajes a la derecha"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#121216] text-zinc-400 transition-colors hover:border-[#9333EA]/50 hover:bg-[#8B5CF6]/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
+                      Episodios y Puente al Manga
+                    </h2>
+                    <span className="font-mono text-xs font-semibold text-zinc-400 tabular-nums">
+                      {series.mangaBridge.totalEpisodes
+                        ? `${series.mangaBridge.totalEpisodes} ep.`
+                        : 'En curso'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs sm:text-sm text-zinc-400">
+                    Mapeo exacto entre el anime y la obra original para continuar leyendo sin saltos.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-medium text-zinc-400">
+                  Fuente:{' '}
+                  <span className="text-zinc-200">
+                    {series.isCurated
+                      ? series.mangaBridge.format
+                      : mangaAdaptation
+                      ? translateFormatToEs(mangaAdaptation.format)
+                      : 'Manga'}
+                  </span>
+                </span>
+              </div>
+
+              {/* Tarjeta destacada estilo IMDb: Episodio reciente / mejor valorado + Puente exacto */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      {countdown ? 'Próximo episodio en emisión' : 'Valoración promedio de episodios'}
+                    </p>
+                    <p className="mt-1 font-display text-sm sm:text-base font-bold text-white truncate">
+                      {countdown
+                        ? `Episodio ${series.nextAiringEpisode?.episode} · ${countdown.compact}`
+                        : series.mangaBridge.totalEpisodes
+                        ? `Ep. 1 – ${series.mangaBridge.totalEpisodes} disponibles`
+                        : 'Emisión semanal activa'}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {countdown
+                        ? countdown.localFullDateLabel
+                        : `${
+                            isReleasing ? 'En emisión' : isUpcoming ? 'Próximo estreno' : 'Finalizado'
+                          } · ${series.fillerGuide.canonPercentage}% canon`}
+                    </p>
+                  </div>
+                  <div className="shrink-0 rounded-lg border border-zinc-800 bg-[#08080A] px-3 py-2 text-center">
+                    <span className="inline-flex items-center gap-1 font-mono text-sm font-bold text-amber-400 tabular-nums">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      {series.malScore.toFixed(1)}
+                    </span>
+                    <span className="block text-[10px] text-zinc-500">IMDb / AL</span>
                   </div>
                 </div>
 
-                <div
-                  ref={charactersTrackRef}
-                  className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none"
-                >
-                  {characters.map((char) => (
-                    <div
-                      key={char.id}
-                      className="flex w-[225px] sm:w-[245px] shrink-0 snap-start items-center gap-3 rounded-xl border border-[#27272A] bg-[#141519] p-3"
-                    >
-                      <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                <div className="rounded-xl border border-[#9333EA]/40 bg-[#15121E] p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C084FC]">
+                      Puente exacto al manga
+                    </p>
+                    <p className="mt-1 font-display text-sm sm:text-base font-bold text-white truncate">
+                      {series.isCurated
+                        ? `Continúa en: ${series.mangaBridge.volumeLabel} • ${series.mangaBridge.chapterLabel}`
+                        : mangaAdaptation
+                        ? mangaAdaptation.title
+                        : 'Obra original'}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-zinc-400 truncate tabular-nums">
+                      {series.isCurated
+                        ? series.mangaBridge.adaptationStatus ||
+                          series.mangaBridge.totalChapters ||
+                          series.mangaBridge.format
+                        : mangaAdaptation
+                        ? translateFormatToEs(mangaAdaptation.format)
+                        : 'Sin vínculo curado'}
+                    </p>
+                  </div>
+                  <BookOpen className="h-5 w-5 shrink-0 text-[#C084FC]" />
+                </div>
+              </div>
+
+              {/* Desglose por temporada / arco */}
+              {series.isCurated ? (
+                <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#121216]">
+                  <div className="hidden md:grid md:grid-cols-[minmax(0,1.65fr)_120px_135px_minmax(0,1.35fr)] gap-4 border-b border-white/[0.08] bg-[#0D0D11] px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <span>Temporada / Arco</span>
+                    <span>Episodios</span>
+                    <span>Adaptado</span>
+                    <span className="text-right">Continuar en</span>
+                  </div>
+
+                  <div className="divide-y divide-white/[0.06]">
+                    {series.mangaBridge.rows.map((row, idx) => {
+                      const seasonTitle =
+                        spoilerFreeMode && row.spoilerSafeSeason
+                          ? row.spoilerSafeSeason
+                          : row.season;
+                      const rowNote =
+                        spoilerFreeMode && row.spoilerSafeNote ? row.spoilerSafeNote : row.note;
+                      const isLatestRow = idx === series.mangaBridge.rows.length - 1;
+
+                      return (
+                        <div
+                          key={`${row.season}-${idx}`}
+                          className={`px-4 py-4 sm:px-5 transition-colors hover:bg-white/[0.02] ${
+                            isLatestRow ? 'bg-[#9333EA]/[0.04]' : ''
+                          }`}
+                        >
+                          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(0,1.65fr)_120px_135px_minmax(0,1.35fr)] md:items-center md:gap-4">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <span className="mt-0.5 font-mono text-xs font-semibold text-zinc-500 tabular-nums shrink-0">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-display text-sm sm:text-[15px] font-semibold text-white">
+                                  {seasonTitle}
+                                </p>
+                                {rowNote && (
+                                  <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                                    {rowNote}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between pl-7 md:block md:pl-0">
+                              <span className="text-[11px] text-zinc-500 md:hidden">Episodios</span>
+                              <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
+                                {row.episodes}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between pl-7 md:block md:pl-0">
+                              <span className="text-[11px] text-zinc-500 md:hidden">
+                                Capítulos adaptados
+                              </span>
+                              <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
+                                {row.chaptersAdapted || '—'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between pl-7 md:justify-end md:pl-0">
+                              <span className="text-[11px] text-zinc-500 md:hidden">Continuar en</span>
+                              <span className="inline-flex items-center gap-1.5 font-mono text-xs sm:text-sm font-semibold text-[#C084FC] tabular-nums md:text-right">
+                                <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                                <span>{row.readFrom}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {(series.mangaBridge.editorialNote || series.mangaBridge.recommendedStart) && (
+                    <div className="flex items-start gap-2.5 border-t border-white/[0.08] bg-[#0D0D11]/90 px-4 py-3.5 sm:px-5 text-xs text-zinc-300 leading-relaxed">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#C084FC]" />
+                      <div className="space-y-1">
+                        {series.mangaBridge.recommendedStart && (
+                          <p>
+                            <span className="font-semibold text-white">Inicio recomendado:</span>{' '}
+                            {series.mangaBridge.recommendedStart}
+                          </p>
+                        )}
+                        {series.mangaBridge.editorialNote && (
+                          <p className="text-zinc-400">{series.mangaBridge.editorialNote}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#121216] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                  <div className="flex items-center gap-4 min-w-0">
+                    {(mangaAdaptation?.coverUrl || series.mangaCoverUrl) && (
+                      <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
                         <CoverImage
-                          src={char.imageUrl}
-                          alt={char.name}
-                          title={char.name}
+                          src={mangaAdaptation?.coverUrl || series.mangaCoverUrl}
+                          alt={mangaAdaptation?.title || series.title}
+                          title={mangaAdaptation?.title || series.title}
                           className="h-full w-full"
                         />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
-                          {ROLE_LABEL_ES[char.role] || 'Reparto'}
-                        </span>
-                        <p className="mt-0.5 font-display text-xs sm:text-sm font-bold text-white line-clamp-1">
-                          {char.name}
-                        </p>
-                        <p className="mt-1 text-[11px] text-zinc-400 truncate">
-                          Voz: <span className="text-zinc-200">{char.voiceActorName || 'Japonés'}</span>
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* 1. Puente Anime -> Manga (Lore) */}
-          <section aria-labelledby="section-manga-bridge" className="space-y-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2
-                  id="section-manga-bridge"
-                  className="font-display text-xl sm:text-2xl font-bold text-white"
-                >
-                  Puente Anime → Manga
-                </h2>
-                <p className="mt-1 text-xs sm:text-sm text-zinc-400">
-                  Mapeo exacto entre el anime y la obra original para retomar la lectura sin saltos ni repeticiones.
-                </p>
-              </div>
-              <span className="font-mono text-xs font-medium text-zinc-400">
-                Fuente:{' '}
-                <span className="text-zinc-200">
-                  {series.isCurated
-                    ? series.mangaBridge.format
-                    : mangaAdaptation
-                    ? translateFormatToEs(mangaAdaptation.format)
-                    : 'Manga'}
-                </span>
-              </span>
-            </div>
-
-            {/* Tarjetas resumen del punto de lectura */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-[#9333EA]/35 bg-[#15121E] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Continuar leyendo en</p>
-                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white">
-                  {series.isCurated
-                    ? series.mangaBridge.volumeLabel
-                    : mangaAdaptation
-                    ? translateFormatToEs(mangaAdaptation.format)
-                    : series.mangaBridge.volumeLabel}
-                </p>
-                <p className="mt-0.5 font-mono text-xs font-semibold text-[#C084FC] tabular-nums">
-                  {series.isCurated
-                    ? series.mangaBridge.chapterLabel
-                    : mangaAdaptation
-                    ? mangaAdaptation.title
-                    : 'Obra original'}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Obra original</p>
-                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white truncate">
-                  {mangaAdaptation?.title || series.title}
-                </p>
-                <p className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums truncate">
-                  {series.isCurated
-                    ? series.mangaBridge.totalChapters || series.mangaBridge.format
-                    : mangaAdaptation
-                    ? translateFormatToEs(mangaAdaptation.format)
-                    : 'Sin ficha vinculada'}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                <p className="text-[11px] font-medium text-zinc-400">Cobertura del anime</p>
-                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white truncate">
-                  {series.isCurated
-                    ? series.mangaBridge.adaptationStatus ||
-                      (series.status === 'RELEASING' ? 'En emisión' : 'Adaptación parcial')
-                    : series.status === 'RELEASING'
-                    ? 'En emisión'
-                    : 'Serie finalizada'}
-                </p>
-                <p className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums">
-                  {series.mangaBridge.totalEpisodes
-                    ? `${series.mangaBridge.totalEpisodes} episodios registrados`
-                    : 'Episodios en curso'}
-                </p>
-              </div>
-            </div>
-
-            {/* Desglose por temporada / arco */}
-            {series.isCurated ? (
-              <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#121216]">
-                <div className="hidden md:grid md:grid-cols-[minmax(0,1.65fr)_130px_145px_minmax(0,1.4fr)] gap-4 border-b border-white/[0.08] bg-[#0D0D11] px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  <span>Temporada / Arco</span>
-                  <span>Episodios</span>
-                  <span>Capítulos adaptados</span>
-                  <span className="text-right">Continuar en</span>
-                </div>
-
-                <div className="divide-y divide-white/[0.06]">
-                  {series.mangaBridge.rows.map((row, idx) => {
-                    const seasonTitle =
-                      spoilerFreeMode && row.spoilerSafeSeason
-                        ? row.spoilerSafeSeason
-                        : row.season;
-                    const rowNote =
-                      spoilerFreeMode && row.spoilerSafeNote ? row.spoilerSafeNote : row.note;
-                    const isLatestRow = idx === series.mangaBridge.rows.length - 1;
-
-                    return (
-                      <div
-                        key={`${row.season}-${idx}`}
-                        className={`px-4 py-4 sm:px-5 transition-colors hover:bg-white/[0.02] ${
-                          isLatestRow ? 'bg-[#9333EA]/[0.04]' : ''
-                        }`}
-                      >
-                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(0,1.65fr)_130px_145px_minmax(0,1.4fr)] md:items-center md:gap-4">
-                          <div className="flex items-start gap-3 min-w-0">
-                            <span className="mt-0.5 font-mono text-xs font-semibold text-zinc-500 tabular-nums shrink-0">
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-display text-sm sm:text-[15px] font-semibold text-white">
-                                {seasonTitle}
-                              </p>
-                              {rowNote && (
-                                <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
-                                  {rowNote}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pl-7 md:block md:pl-0">
-                            <span className="text-[11px] text-zinc-500 md:hidden">Episodios</span>
-                            <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
-                              {row.episodes}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between pl-7 md:block md:pl-0">
-                            <span className="text-[11px] text-zinc-500 md:hidden">
-                              Capítulos adaptados
-                            </span>
-                            <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
-                              {row.chaptersAdapted || '—'}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between pl-7 md:justify-end md:pl-0">
-                            <span className="text-[11px] text-zinc-500 md:hidden">Continuar en</span>
-                            <span className="inline-flex items-center gap-1.5 font-mono text-xs sm:text-sm font-semibold text-[#C084FC] tabular-nums md:text-right">
-                              <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                              <span>{row.readFrom}</span>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {(series.mangaBridge.editorialNote || series.mangaBridge.recommendedStart) && (
-                  <div className="flex items-start gap-2.5 border-t border-white/[0.08] bg-[#0D0D11]/90 px-4 py-3.5 sm:px-5 text-xs text-zinc-300 leading-relaxed">
-                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#C084FC]" />
-                    <div className="space-y-1">
-                      {series.mangaBridge.recommendedStart && (
-                        <p>
-                          <span className="font-semibold text-white">Inicio recomendado:</span>{' '}
-                          {series.mangaBridge.recommendedStart}
-                        </p>
-                      )}
-                      {series.mangaBridge.editorialNote && (
-                        <p className="text-zinc-400">{series.mangaBridge.editorialNote}</p>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#121216] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                <div className="flex items-center gap-4 min-w-0">
-                  {(mangaAdaptation?.coverUrl || series.mangaCoverUrl) && (
-                    <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
-                      <CoverImage
-                        src={mangaAdaptation?.coverUrl || series.mangaCoverUrl}
-                        alt={mangaAdaptation?.title || series.title}
-                        title={mangaAdaptation?.title || series.title}
-                        className="h-full w-full"
-                      />
-                    </div>
-                  )}
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-display text-sm sm:text-base font-semibold text-white truncate">
-                      {mangaAdaptation ? mangaAdaptation.title : series.title}
-                    </p>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      Esta obra aún no cuenta con mapeo capítulo a capítulo verificado en el catálogo curado. Puedes consultar sus tomos en Tenkai Vault o aportar el punto exacto abajo.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums sm:text-right">
-                  <p>
-                    {series.mangaBridge.totalEpisodes
-                      ? `Ep. 1 – ${series.mangaBridge.totalEpisodes}`
-                      : 'En emisión'}
-                  </p>
-                  <p className="mt-0.5 font-semibold text-[#C084FC]">
-                    {mangaAdaptation ? translateFormatToEs(mangaAdaptation.format) : 'Manga'}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Único embudo de conversión hacia Tenkai Vault */}
-            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-zinc-400">
-                Consulta tomos y volúmenes disponibles de esta obra en Tenkai Vault.
-              </p>
-              <a
-                href={getTenkaiVaultUrl(mangaAdaptation?.title || series.title)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
-              >
-                <BookOpen className="h-4 w-4 shrink-0" />
-                <span>
-                  {series.isCurated
-                    ? `Buscar ${series.mangaBridge.volumeLabel} en Tenkai Vault`
-                    : 'Buscar Tomos en Tenkai Vault'}
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-85" />
-              </a>
-            </div>
-          </section>
-
-          {/* 2. Guía de Relleno */}
-          <section aria-labelledby="section-filler-guide" className="space-y-4">
-            <h2
-              id="section-filler-guide"
-              className="font-display text-xl sm:text-2xl font-bold text-white"
-            >
-              Guía de Relleno
-            </h2>
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border border-white/[0.06] bg-[#121216] p-5">
-                <div className="mb-3 flex items-center justify-between font-mono text-xs sm:text-sm font-semibold tabular-nums">
-                  <span className="text-emerald-400">
-                    {series.fillerGuide.canonPercentage}% Canon
-                  </span>
-                  <span className="text-zinc-400">
-                    {series.fillerGuide.fillerPercentage}% Relleno
-                  </span>
-                </div>
-
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#08080A]">
-                  <div
-                    className="h-full bg-emerald-500 transition-all duration-300"
-                    style={{ width: `${series.fillerGuide.canonPercentage}%` }}
-                  />
-                  {series.fillerGuide.fillerPercentage > 0 && (
-                    <div
-                      className="h-full bg-rose-500/80 transition-all duration-300"
-                      style={{ width: `${series.fillerGuide.fillerPercentage}%` }}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/[0.06] bg-[#121216] p-5">
-                <p className="mb-3 text-xs font-medium text-zinc-400">Episodios saltables</p>
-
-                {series.fillerGuide.skippableEpisodes.length === 0 ? (
-                  <p className="font-mono text-sm font-semibold text-emerald-400">
-                    0 episodios de relleno · Canon 100%
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {series.fillerGuide.skippableEpisodes.map((ep) => (
-                      <span
-                        key={ep}
-                        className="rounded-md bg-[#08080A] px-2.5 py-1 font-mono text-xs text-rose-300 tabular-nums"
-                      >
-                        {ep}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {/* 3. Orden de la Historia (Precuelas / Secuelas) */}
-          <section aria-labelledby="section-story-order" className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="section-story-order"
-                className="flex items-center gap-2.5 font-display text-xl sm:text-2xl font-bold text-white"
-              >
-                <GitBranch className="h-5 w-5 text-[#9333EA]" />
-                <span>Orden de la Historia (Precuelas y Secuelas)</span>
-              </h2>
-              {loadingDetails && <Loader2 className="h-4 w-4 animate-spin text-[#9333EA]" />}
-            </div>
-
-            {chronologicalRelations.length === 0 ? (
-              <p className="rounded-xl border border-white/[0.06] bg-[#121216] p-5 text-xs sm:text-sm text-zinc-400">
-                {loadingDetails
-                  ? 'Consultando relaciones cronológicas en AniList...'
-                  : 'Serie principal autoconclusiva o sin precuelas/secuelas directas registradas.'}
-              </p>
-            ) : (
-              <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none">
-                {chronologicalRelations.map((rel) => (
-                  <button
-                    key={`${rel.relationType}-${rel.id}`}
-                    type="button"
-                    onClick={() => onSelectRelatedAnime(rel)}
-                    className="group flex w-[235px] sm:w-[260px] shrink-0 snap-start items-center gap-3 rounded-xl border border-white/[0.06] bg-[#121216] p-3 text-left transition-colors hover:border-[#9333EA]/60 hover:bg-[#1a1a22] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6]"
-                  >
-                    <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
-                      <CoverImage
-                        src={rel.coverUrl}
-                        alt={rel.title}
-                        title={rel.title}
-                        className="h-full w-full"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
-                        {RELATION_LABEL_ES[rel.relationType]} · {translateFormatToEs(rel.format)}
-                      </span>
-                      <p className="mt-1 text-xs sm:text-sm font-semibold text-white group-hover:text-[#C084FC] line-clamp-2">
-                        {rel.title}
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                        {mangaAdaptation ? mangaAdaptation.title : series.title}
+                      </p>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Esta obra aún no cuenta con mapeo capítulo a capítulo verificado en el catálogo curado. Puedes buscar sus tomos en Tenkai Vault o aportar el punto exacto abajo.
                       </p>
                     </div>
+                  </div>
+
+                  <div className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums sm:text-right">
+                    <p>
+                      {series.mangaBridge.totalEpisodes
+                        ? `Ep. 1 – ${series.mangaBridge.totalEpisodes}`
+                        : 'En emisión'}
+                    </p>
+                    <p className="mt-0.5 font-semibold text-[#C084FC]">
+                      {mangaAdaptation ? translateFormatToEs(mangaAdaptation.format) : 'Manga'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Guía de Relleno + Botón Tenkai Vault */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
+                  <div className="mb-2 flex items-center justify-between font-mono text-xs font-semibold tabular-nums">
+                    <span className="text-emerald-400">
+                      {series.fillerGuide.canonPercentage}% Canon
+                    </span>
+                    <span className="text-zinc-400">
+                      {series.fillerGuide.fillerPercentage}% Relleno
+                    </span>
+                  </div>
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#08080A]">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${series.fillerGuide.canonPercentage}%` }}
+                    />
+                    {series.fillerGuide.fillerPercentage > 0 && (
+                      <div
+                        className="h-full bg-rose-500/80 transition-all duration-300"
+                        style={{ width: `${series.fillerGuide.fillerPercentage}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
+                  <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
+                    Episodios saltables (relleno)
+                  </p>
+                  {series.fillerGuide.skippableEpisodes.length === 0 ? (
+                    <p className="font-mono text-xs sm:text-sm font-semibold text-emerald-400">
+                      0 episodios de relleno · Canon 100%
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {series.fillerGuide.skippableEpisodes.slice(0, 8).map((ep) => (
+                        <span
+                          key={ep}
+                          className="rounded-md bg-[#08080A] px-2 py-0.5 font-mono text-[11px] text-rose-300 tabular-nums"
+                        >
+                          {ep}
+                        </span>
+                      ))}
+                      {series.fillerGuide.skippableEpisodes.length > 8 && (
+                        <span className="text-[11px] text-zinc-400">
+                          +{series.fillerGuide.skippableEpisodes.length - 8} bloques más
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Botón de conversión hacia Tenkai Vault */}
+              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-zinc-400">
+                  Consulta tomos y volúmenes disponibles de esta obra en Tenkai Vault.
+                </p>
+                <a
+                  href={getTenkaiVaultUrl(mangaAdaptation?.title || series.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>
+                    {series.isCurated
+                      ? `Buscar ${series.mangaBridge.volumeLabel} en Tenkai Vault`
+                      : 'Buscar Tomos en Tenkai Vault'}
+                  </span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-85" />
+                </a>
+              </div>
+            </section>
+
+            {/* 3. Reparto Principal / Seiyū (Top Cast IMDb en 2 columnas) */}
+            <section aria-labelledby="section-top-cast" className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Users className="h-5 w-5 text-[#9333EA]" />
+                  <h2
+                    id="section-top-cast"
+                    className="font-display text-xl sm:text-2xl font-bold text-white"
+                  >
+                    Reparto Principal / Seiyū
+                  </h2>
+                </div>
+                {loadingDetails && <Loader2 className="h-4 w-4 animate-spin text-[#9333EA]" />}
+              </div>
+
+              {characters.length === 0 ? (
+                <div className="rounded-xl border border-[#27272A] bg-[#141519] p-5 text-xs sm:text-sm text-zinc-400">
+                  {loadingDetails
+                    ? 'Consultando reparto de voces japonés en AniList...'
+                    : 'No se encontraron créditos de reparto registrados para esta obra.'}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {(showAllCharacters ? characters : characters.slice(0, 8)).map((char) => (
+                      <div
+                        key={char.id}
+                        className="flex items-center gap-3.5 rounded-xl border border-[#27272A] bg-[#141519] p-3 transition-colors hover:border-zinc-700"
+                      >
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border border-white/10 bg-zinc-900">
+                          {char.imageUrl ? (
+                            <img
+                              src={char.imageUrl}
+                              alt={char.name}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover object-top"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#23252B] to-[#08080A] font-display text-sm font-bold text-zinc-300">
+                              {char.name.slice(0, 1)}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display text-sm font-bold text-white truncate">
+                            {char.voiceActorName || 'Actor de voz japonés'}
+                          </p>
+                          <p className="mt-0.5 text-xs text-zinc-400 truncate">
+                            {char.name}{' '}
+                            <span className="text-zinc-500">
+                              · {ROLE_LABEL_ES[char.role] || 'Reparto'}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {characters.length > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCharacters((prev) => !prev)}
+                      className="text-xs font-semibold text-[#C084FC] transition-colors hover:text-white"
+                    >
+                      {showAllCharacters
+                        ? 'Mostrar menos personajes'
+                        : `Ver todo el reparto (${characters.length})`}
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* 4. Argumento / Línea Temporal (Storyline estilo IMDb) */}
+            <section aria-labelledby="section-storyline" className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <GitBranch className="h-5 w-5 text-[#9333EA]" />
+                <h2
+                  id="section-storyline"
+                  className="font-display text-xl sm:text-2xl font-bold text-white"
+                >
+                  Argumento y Línea Temporal
+                </h2>
+              </div>
+
+              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-5 sm:p-6 space-y-5">
+                <p className="text-sm leading-relaxed text-zinc-300">
+                  {spoilerFreeMode
+                    ? synopsis
+                    : extendedSynopsis || synopsis}
+                </p>
+
+                {/* Palabras clave / Temas */}
+                {(() => {
+                  const visibleTags = tags
+                    .filter((t) => (!spoilerFreeMode || !t.isSpoiler) && t.name.trim().length > 0)
+                    .map((t) => t.name);
+                  const keywords = Array.from(
+                    new Set([...visibleTags, ...translateGenresToEs(series.genres)])
+                  ).slice(0, 10);
+
+                  if (keywords.length === 0) return null;
+                  return (
+                    <div className="space-y-2 border-t border-zinc-800 pt-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Palabras clave y temas
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {keywords.map((kw) => (
+                          <span
+                            key={kw}
+                            className="inline-flex items-center rounded-full border border-zinc-700/80 bg-[#08080A] px-2.5 py-1 text-[11px] font-medium text-zinc-200"
+                          >
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Clasificación por edad y orden cronológico */}
+                <div className="grid grid-cols-1 gap-3 border-t border-zinc-800 pt-4 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-zinc-400">Clasificación por edad:</span>{' '}
+                    <span className="font-semibold text-white">
+                      {technicalInfo?.isAdult
+                        ? 'R-17+ (Público adulto)'
+                        : series.demographics.includes('Seinen') ||
+                          series.demographics.includes('Fantasía Oscura')
+                        ? 'TV-14 / PG-13 (Violencia o temática madura)'
+                        : 'TV-PG / PG-13'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-zinc-400">Formato:</span>{' '}
+                    <span className="font-semibold text-white">
+                      {formatHeaderLabel} · {translateSourceToEs(technicalInfo?.source)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Orden cronológico de temporadas / películas */}
+                <div className="border-t border-zinc-800 pt-4 space-y-3">
+                  <p className="text-xs font-semibold text-zinc-300">
+                    Orden cronológico de temporadas y películas
+                  </p>
+                  {chronologicalRelations.length === 0 ? (
+                    <p className="text-xs text-zinc-400">
+                      {loadingDetails
+                        ? 'Consultando relaciones cronológicas en AniList...'
+                        : 'Serie principal autoconclusiva o sin precuelas ni secuelas directas registradas.'}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {chronologicalRelations.map((rel) => (
+                        <button
+                          key={`${rel.relationType}-${rel.id}`}
+                          type="button"
+                          onClick={() => onSelectRelatedAnime(rel)}
+                          className="group flex items-center gap-3 rounded-xl border border-zinc-800 bg-[#08080A] p-2.5 text-left transition-colors hover:border-[#9333EA]/70 hover:bg-[#191822]"
+                        >
+                          <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                            <CoverImage
+                              src={rel.coverUrl}
+                              alt={rel.title}
+                              title={rel.title}
+                              className="h-full w-full"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
+                              {RELATION_LABEL_ES[rel.relationType]} · {translateFormatToEs(rel.format)}
+                            </span>
+                            <p className="mt-0.5 text-xs font-semibold text-white group-hover:text-[#C084FC] line-clamp-2">
+                              {rel.title}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* 5. Detalles Técnicos (Estilo "Details" de IMDb) */}
+            <section aria-labelledby="section-technical-details" className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <Film className="h-5 w-5 text-[#9333EA]" />
+                <h2
+                  id="section-technical-details"
+                  className="font-display text-xl sm:text-2xl font-bold text-white"
+                >
+                  Detalles Técnicos
+                </h2>
+              </div>
+
+              <dl className="divide-y divide-zinc-800 rounded-xl border border-[#27272A] bg-[#141519] text-xs sm:text-sm">
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Fecha de estreno</dt>
+                  <dd className="font-semibold text-white tabular-nums sm:text-right">
+                    {formatSpanishDate(technicalInfo, isUpcoming)}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">País de origen</dt>
+                  <dd className="font-semibold text-white sm:text-right">
+                    {COUNTRY_ES_MAP[technicalInfo?.countryOfOrigin || 'JP']?.country || 'Japón'}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Idioma original</dt>
+                  <dd className="font-semibold text-white sm:text-right">
+                    {COUNTRY_ES_MAP[technicalInfo?.countryOfOrigin || 'JP']?.language || 'Japonés'}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Título original (Romaji / Kanji)</dt>
+                  <dd className="font-semibold text-white sm:text-right">
+                    {[
+                      technicalInfo?.nativeTitle,
+                      technicalInfo?.romajiTitle || series.altTitle,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || series.title}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Estudios de producción</dt>
+                  <dd className="font-semibold text-white sm:text-right">
+                    {technicalInfo?.studios?.length
+                      ? technicalInfo.studios.join(', ')
+                      : loadingDetails
+                      ? 'Cargando...'
+                      : 'Estudio japonés oficial'}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Duración por episodio</dt>
+                  <dd className="font-mono font-semibold text-white tabular-nums sm:text-right">
+                    {technicalInfo?.durationMinutes
+                      ? `${technicalInfo.durationMinutes} min`
+                      : '24 min'}
+                  </dd>
+                </div>
+
+                <div className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <dt className="font-medium text-zinc-400">Formato y origen</dt>
+                  <dd className="font-semibold text-white sm:text-right">
+                    {technicalInfo?.format
+                      ? FORMAT_TECH_ES[technicalInfo.format] || technicalInfo.format
+                      : 'Serie de TV'}{' '}
+                    • {translateSourceToEs(technicalInfo?.source)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {/* 6. ¿Sabías que...? / Curiosidades (Estilo "Did You Know?" de IMDb) */}
+            <section aria-labelledby="section-did-you-know" className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="h-5 w-5 text-[#9333EA]" />
+                <h2
+                  id="section-did-you-know"
+                  className="font-display text-xl sm:text-2xl font-bold text-white"
+                >
+                  ¿Sabías que...?
+                </h2>
+              </div>
+
+              <div className="rounded-r-xl border border-[#27272A] border-l-4 border-l-purple-600 bg-[#141519] p-5 space-y-2.5">
+                {(() => {
+                  const triviaItems: string[] = [];
+                  if (series.isCurated && series.mangaBridge.editorialNote) {
+                    triviaItems.push(series.mangaBridge.editorialNote);
+                  }
+                  if (technicalInfo?.ratedRank || technicalInfo?.popularityRank) {
+                    const rankParts: string[] = [];
+                    if (technicalInfo.popularityRank) {
+                      rankParts.push(`#${technicalInfo.popularityRank} en popularidad`);
+                    }
+                    if (technicalInfo.ratedRank) {
+                      rankParts.push(`#${technicalInfo.ratedRank} entre los mejor valorados`);
+                    }
+                    triviaItems.push(
+                      `En el índice histórico global de AniList, ${series.title} figura en el puesto ${rankParts.join(
+                        ' y '
+                      )}.`
+                    );
+                  }
+                  if (series.isCurated && series.fillerGuide.isFillerFree) {
+                    triviaItems.push(
+                      `Su adaptación animada mantiene un 100% de fidelidad canónica sin episodios de relleno intercalados${
+                        technicalInfo?.studios?.length
+                          ? ` bajo la producción de ${technicalInfo.studios[0]}.`
+                          : '.'
+                      }`
+                    );
+                  } else if (series.isCurated && series.fillerGuide.fillerPercentage > 0) {
+                    triviaItems.push(
+                      `El ${series.fillerGuide.canonPercentage}% de su emisión adapta material canónico de la obra original (${series.mangaBridge.format}), mientras que el ${series.fillerGuide.fillerPercentage}% corresponde a relleno saltable.`
+                    );
+                  }
+                  if (triviaItems.length === 0) {
+                    triviaItems.push(
+                      `${series.title} está sincronizado en vivo con AniList${
+                        mangaAdaptation
+                          ? ` y adapta directamente la obra original «${mangaAdaptation.title}».`
+                          : '.'
+                      }`
+                    );
+                  }
+                  return triviaItems.slice(0, 2).map((item, idx) => (
+                    <p key={idx} className="text-xs sm:text-sm leading-relaxed text-zinc-300">
+                      {item}
+                    </p>
+                  ));
+                })()}
+              </div>
+            </section>
+
+            {/* 7. Reseñas y Valoraciones de Fans (Estilo "User Reviews" de IMDb conectado a Supabase) */}
+            <section aria-labelledby="section-user-reviews" className="space-y-4">
+              {(() => {
+                const communityAvg =
+                  reviews.length > 0
+                    ? (
+                        reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length
+                      ).toFixed(1)
+                    : series.malScore.toFixed(1);
+
+                return (
+                  <>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h2
+                          id="section-user-reviews"
+                          className="font-display text-xl sm:text-2xl font-bold text-white"
+                        >
+                          Reseñas y Valoraciones de Fans
+                        </h2>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400 tabular-nums">
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            {communityAvg} / 10
+                          </span>
+                          <span aria-hidden="true">•</span>
+                          <span>
+                            {reviews.length > 0
+                              ? `${reviews.length} ${
+                                  reviews.length === 1 ? 'reseña de fans' : 'reseñas de fans'
+                                }`
+                              : 'Sé el primero en opinar sobre esta serie'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!user) {
+                              onRequireAuth(
+                                'Inicia sesión para calificar esta serie y guardar tu valoración.'
+                              );
+                              return;
+                            }
+                            setRatingOpen(true);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#27272A] bg-[#141519] px-4 text-xs font-semibold text-white transition-colors hover:border-[#9333EA] hover:bg-[#1b1628]"
+                        >
+                          <span>☆ Calificar esta serie</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!user) {
+                              onRequireAuth(
+                                'Inicia sesión para publicar una reseña en Tenkai Radar.'
+                              );
+                              return;
+                            }
+                            setReviewError(null);
+                            setReviewSuccess(null);
+                            setReviewFormOpen((prev) => !prev);
+                          }}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA]"
+                        >
+                          <MessageSquarePlus className="h-4 w-4 shrink-0" />
+                          <span>Escribir reseña</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {reviewSuccess && (
+                      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>{reviewSuccess}</span>
+                      </div>
+                    )}
+
+                    {reviewFormOpen && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!user) {
+                            onRequireAuth('Inicia sesión para publicar tu reseña.');
+                            return;
+                          }
+                          setReviewError(null);
+                          setReviewSuccess(null);
+                          setSubmittingReview(true);
+                          try {
+                            const created = await submitAnimeReview(user, {
+                              animeId: getSeriesNumericKey(series),
+                              animeTitle: series.title,
+                              rating: reviewScore,
+                              headline: reviewHeadline,
+                              body: reviewBody,
+                              containsSpoilers: reviewHasSpoiler,
+                            });
+                            await onSaveRating(series, reviewScore).catch(() => {});
+                            setReviews((prev) => [created, ...prev]);
+                            setReviewHeadline('');
+                            setReviewBody('');
+                            setReviewHasSpoiler(false);
+                            setReviewFormOpen(false);
+                            setReviewSuccess('¡Tu reseña se publicó en la comunidad de Tenkai Radar!');
+                          } catch (err) {
+                            setReviewError(
+                              err instanceof Error
+                                ? err.message
+                                : 'No se pudo publicar tu reseña.'
+                            );
+                          } finally {
+                            setSubmittingReview(false);
+                          }
+                        }}
+                        className="rounded-xl border border-[#27272A] bg-[#141519] p-5 space-y-4"
+                      >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_170px]">
+                          <div>
+                            <label
+                              htmlFor="review-headline"
+                              className="mb-1.5 block text-xs font-medium text-zinc-300"
+                            >
+                              Titular de tu reseña
+                            </label>
+                            <input
+                              id="review-headline"
+                              type="text"
+                              required
+                              minLength={3}
+                              maxLength={120}
+                              value={reviewHeadline}
+                              onChange={(e) => setReviewHeadline(e.target.value)}
+                              placeholder="Ej. Ritmo impecable y adaptación fiel al manga"
+                              className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="review-score"
+                              className="mb-1.5 block text-xs font-medium text-zinc-300"
+                            >
+                              Tu nota (1–10)
+                            </label>
+                            <select
+                              id="review-score"
+                              value={reviewScore}
+                              onChange={(e) => setReviewScore(Number(e.target.value))}
+                              className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 font-mono text-sm font-bold text-amber-400 focus:border-[#9333EA] focus:outline-none"
+                            >
+                              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                                <option key={n} value={n}>
+                                  ★ {n} / 10
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="review-body"
+                            className="mb-1.5 block text-xs font-medium text-zinc-300"
+                          >
+                            Tu opinión
+                          </label>
+                          <textarea
+                            id="review-body"
+                            required
+                            minLength={10}
+                            maxLength={1200}
+                            rows={3}
+                            value={reviewBody}
+                            onChange={(e) => setReviewBody(e.target.value)}
+                            placeholder="Comparte qué te pareció la animación, la historia o la adaptación..."
+                            className="w-full rounded-xl border border-[#27272A] bg-[#08080A] p-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300 select-none">
+                            <input
+                              type="checkbox"
+                              checked={reviewHasSpoiler}
+                              onChange={(e) => setReviewHasSpoiler(e.target.checked)}
+                              className="h-4 w-4 rounded border-zinc-700 bg-[#08080A] text-[#7C3AED] focus:ring-[#9333EA]"
+                            />
+                            <span>Esta reseña contiene spoilers</span>
+                          </label>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setReviewFormOpen(false)}
+                              className="min-h-[40px] rounded-xl border border-[#27272A] bg-[#08080A] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={submittingReview}
+                              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#7C3AED] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA] disabled:opacity-60"
+                            >
+                              {submittingReview && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              <span>Publicar reseña</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {reviewError && <p className="text-xs text-rose-300">{reviewError}</p>}
+                      </form>
+                    )}
+
+                    {loadingReviews ? (
+                      <div className="rounded-xl border border-[#27272A] bg-[#141519] p-5 text-xs text-zinc-400">
+                        Cargando reseñas de fans...
+                      </div>
+                    ) : reviews.length === 0 ? (
+                      <div className="rounded-xl border border-[#27272A] bg-[#141519] p-5 text-xs sm:text-sm text-zinc-400">
+                        Aún no hay reseñas escritas para <strong className="text-zinc-200">{series.title}</strong>. Usa «Escribir reseña» o «☆ Calificar esta serie» para dejar la primera opinión.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {reviews.map((rev) => {
+                          const isHiddenSpoiler =
+                            rev.contains_spoilers &&
+                            spoilerFreeMode &&
+                            !revealedSpoilerReviewIds[rev.id];
+
+                          return (
+                            <article
+                              key={rev.id}
+                              className="rounded-xl border border-[#27272A] bg-[#141519] p-4 sm:p-5 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-[#08080A] px-2 py-0.5 font-mono text-xs font-bold text-amber-400 tabular-nums">
+                                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                    {rev.rating}/10
+                                  </span>
+                                  <h3 className="font-display text-sm font-bold text-white">
+                                    {rev.headline}
+                                  </h3>
+                                </div>
+
+                                {user && user.id === rev.user_id && (
+                                  <button
+                                    type="button"
+                                    aria-label="Eliminar mi reseña"
+                                    onClick={async () => {
+                                      try {
+                                        await deleteAnimeReview(user, rev.id);
+                                        setReviews((prev) => prev.filter((item) => item.id !== rev.id));
+                                      } catch {
+                                        // Ignore error silently
+                                      }
+                                    }}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-[#08080A] hover:text-rose-400"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {isHiddenSpoiler ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-xs text-amber-200">
+                                  <span>Reseña marcada con spoilers (Modo Sin Spoilers activo).</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedSpoilerReviewIds((prev) => ({
+                                        ...prev,
+                                        [rev.id]: true,
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1 font-semibold text-[#C084FC] hover:text-white"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    <span>Mostrar de todos modos</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-xs sm:text-sm leading-relaxed text-zinc-300">
+                                  {rev.body}
+                                </p>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                                <span className="font-medium text-zinc-300">{rev.author_name}</span>
+                                <span aria-hidden="true">•</span>
+                                <span>
+                                  {new Date(rev.created_at).toLocaleDateString('es-ES', {
+                                    year: 'numeric',
+                                    month: 'short',
+                                    day: 'numeric',
+                                  })}
+                                </span>
+                                {rev.contains_spoilers && (
+                                  <>
+                                    <span aria-hidden="true">•</span>
+                                    <span className="font-semibold text-amber-400">Con spoilers</span>
+                                  </>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </section>
+
+            {/* 8. Contribuye a Tenkai Radar */}
+            <section aria-labelledby="section-contributions" className="pt-1">
+              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-5 sm:p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2
+                      id="section-contributions"
+                      className="font-display text-base sm:text-lg font-bold text-white"
+                    >
+                      Contribuye a Tenkai Radar
+                    </h2>
+                    <p className="mt-0.5 text-xs sm:text-sm text-zinc-400">
+                      ¿Detectaste un tomo distinto o nuevos episodios de relleno? Ayuda a mantener la ficha al día.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenContribution}
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[#27272A] bg-[#08080A] px-4 py-2 text-xs sm:text-sm font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
+                  >
+                    <PencilLine className="h-4 w-4 text-[#9333EA] shrink-0" />
+                    <span>Aportar dato de manga o relleno</span>
+                  </button>
+                </div>
+
+                {contributionFeedback && (
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs sm:text-sm text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>{contributionFeedback}</span>
+                  </div>
+                )}
+
+                {contributionOpen && (
+                  <form
+                    onSubmit={handleSubmitContribution}
+                    className="mt-5 space-y-4 border-t border-[#27272A] pt-5"
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor="contrib-type"
+                          className="mb-1.5 block text-xs font-medium text-zinc-300"
+                        >
+                          Tipo de corrección
+                        </label>
+                        <select
+                          id="contrib-type"
+                          value={contributionType}
+                          onChange={(e) =>
+                            setContributionType(
+                              e.target.value as 'manga_bridge' | 'filler_guide' | 'other'
+                            )
+                          }
+                          className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-sm text-white focus:border-[#9333EA] focus:outline-none"
+                        >
+                          <option value="manga_bridge">Puente Anime → Manga</option>
+                          <option value="filler_guide">Episodios de Relleno</option>
+                          <option value="other">Otro dato técnico</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="contrib-volume"
+                          className="mb-1.5 block text-xs font-medium text-zinc-300"
+                        >
+                          Tomo sugerido (opcional)
+                        </label>
+                        <input
+                          id="contrib-volume"
+                          type="text"
+                          maxLength={80}
+                          value={suggestedVolume}
+                          onChange={(e) => setSuggestedVolume(e.target.value)}
+                          placeholder="Ej. Tomo 9"
+                          className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="contrib-chapter"
+                          className="mb-1.5 block text-xs font-medium text-zinc-300"
+                        >
+                          Capítulo / Episodios (opcional)
+                        </label>
+                        <input
+                          id="contrib-chapter"
+                          type="text"
+                          maxLength={80}
+                          value={suggestedChapter}
+                          onChange={(e) => setSuggestedChapter(e.target.value)}
+                          placeholder="Ej. Cap. 74 o Ep. 12–13"
+                          className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="contrib-notes"
+                        className="mb-1.5 block text-xs font-medium text-zinc-300"
+                      >
+                        Detalle del aporte
+                      </label>
+                      <textarea
+                        id="contrib-notes"
+                        required
+                        minLength={5}
+                        maxLength={1000}
+                        rows={3}
+                        value={contributionNotes}
+                        onChange={(e) => setContributionNotes(e.target.value)}
+                        placeholder="Describe brevemente en qué capítulo o tomo continúa el anime, o qué episodios son relleno..."
+                        className="w-full rounded-xl border border-[#27272A] bg-[#08080A] p-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
+                      />
+                    </div>
+
+                    {contributionError && (
+                      <p className="text-xs text-rose-300">{contributionError}</p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setContributionOpen(false)}
+                        className="min-h-[44px] rounded-xl border border-[#27272A] bg-[#08080A] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingContribution}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA] disabled:opacity-60"
+                      >
+                        {submittingContribution && <Loader2 className="h-4 w-4 animate-spin" />}
+                        <span>Enviar aporte</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* BARRA LATERAL DISCRETA (DERECHA ~32%) */}
+          <aside aria-label="Recomendaciones y radar" className="space-y-6 lg:sticky lg:top-[76px]">
+            {/* Más como esto (Recomendaciones similares de AniList) */}
+            <section className="rounded-xl border border-[#27272A] bg-[#141519] p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                  Más como esto
+                </h2>
+                {loadingDetails && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#9333EA]" />}
+              </div>
+
+              {(() => {
+                const liveList = recommendations.slice(0, 4);
+                const fallbackList: AnimeRecommendationItem[] =
+                  liveList.length >= 4
+                    ? liveList
+                    : [
+                        ...liveList,
+                        ...allPool
+                          .filter(
+                            (candidate) =>
+                              candidate.id !== series.id &&
+                              !liveList.some(
+                                (r) => r.id === candidate.aniListId || r.malId === candidate.animeMalId
+                              ) &&
+                              candidate.genres.some((g) => series.genres.includes(g))
+                          )
+                          .slice(0, 4 - liveList.length)
+                          .map((c) => ({
+                            id: c.aniListId || c.animeMalId,
+                            malId: c.animeMalId,
+                            title: c.title,
+                            coverUrl: c.coverUrl,
+                            score: c.malScore,
+                            format: 'Serie TV',
+                            status: c.status,
+                            episodes: c.mangaBridge.totalEpisodes,
+                          })),
+                      ];
+
+                if (fallbackList.length === 0) {
+                  return (
+                    <p className="text-xs text-zinc-400">
+                      {loadingDetails
+                        ? 'Buscando animes similares en AniList...'
+                        : 'Explora más recomendaciones en el inicio de Tenkai Radar.'}
+                    </p>
+                  );
+                }
+
+                return (
+                  <div className="divide-y divide-zinc-800/80">
+                    {fallbackList.slice(0, 4).map((rec) => {
+                      const curatedMatch = allPool.find(
+                        (s) =>
+                          s.aniListId === rec.id ||
+                          s.animeMalId === rec.malId ||
+                          s.animeMalId === rec.id
+                      );
+                      const tomoHint = curatedMatch?.isCurated
+                        ? `Empieza en ${curatedMatch.mangaBridge.volumeLabel}`
+                        : rec.episodes
+                        ? `${rec.episodes} ep. · ${rec.format}`
+                        : rec.format;
+
+                      return (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          onClick={() => onSelectRecommendation(rec)}
+                          className="group flex w-full items-center gap-3 py-3 first:pt-0 last:pb-0 text-left transition-colors hover:text-[#C084FC]"
+                        >
+                          <div className="aspect-[2/3] w-12 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
+                            <CoverImage
+                              src={rec.coverUrl}
+                              alt={rec.title}
+                              title={rec.title}
+                              className="h-full w-full"
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="font-display text-xs sm:text-sm font-bold text-white group-hover:text-[#C084FC] line-clamp-2">
+                              {rec.title}
+                            </p>
+                            <div className="flex items-center gap-2 text-[11px] text-zinc-400 tabular-nums">
+                              <span className="inline-flex items-center gap-0.5 font-mono font-bold text-amber-400">
+                                <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                                {rec.score.toFixed(1)}
+                              </span>
+                              <span aria-hidden="true">•</span>
+                              <span className="truncate">{tomoHint}</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </section>
+
+            {/* Explorar por Género / Radar */}
+            <section className="rounded-xl border border-[#27272A] bg-[#141519] p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
+                <Compass className="h-4 w-4 text-[#9333EA]" />
+                <h2 className="font-display text-base font-bold text-white">
+                  Explorar por Género / Radar
+                </h2>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {CRUNCHYROLL_CATEGORIES.slice(0, 10).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onSelectCategory(cat)}
+                    className="rounded-lg border border-zinc-800 bg-[#08080A] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-[#9333EA] hover:bg-[#191822] hover:text-white"
+                  >
+                    {cat.labelEs}
                   </button>
                 ))}
               </div>
-            )}
-          </section>
 
-          {/* 4. Contribuye a Tenkai Radar */}
-          <section aria-labelledby="section-contributions" className="pt-2">
-            <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-5 sm:p-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2
-                    id="section-contributions"
-                    className="font-display text-base sm:text-lg font-bold text-white"
-                  >
-                    Contribuye a Tenkai Radar
-                  </h2>
-                  <p className="mt-0.5 text-xs sm:text-sm text-zinc-400">
-                    ¿Detectaste un tomo distinto o nuevos episodios de relleno? Ayuda a mantener la ficha al día.
-                  </p>
-                </div>
-
+              <div className="grid grid-cols-2 gap-2 border-t border-zinc-800 pt-3">
                 <button
                   type="button"
-                  onClick={handleOpenContribution}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[#27272A] bg-[#08080A] px-4 py-2 text-xs sm:text-sm font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
+                  onClick={() => onSelectNavMode('en-emision')}
+                  className="rounded-lg border border-zinc-800 bg-[#08080A] px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
                 >
-                  <PencilLine className="h-4 w-4 text-[#9333EA] shrink-0" />
-                  <span>Editar / Aportar dato del manga o relleno</span>
+                  En Emisión
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectNavMode('calendario')}
+                  className="rounded-lg border border-zinc-800 bg-[#08080A] px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
+                >
+                  Calendario
                 </button>
               </div>
+            </section>
 
-              {contributionFeedback && (
-                <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs sm:text-sm text-emerald-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>{contributionFeedback}</span>
-                </div>
-              )}
-
-              {contributionOpen && (
-                <form
-                  onSubmit={handleSubmitContribution}
-                  className="mt-5 space-y-4 border-t border-[#27272A] pt-5"
-                >
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div>
-                      <label
-                        htmlFor="contrib-type"
-                        className="mb-1.5 block text-xs font-medium text-zinc-300"
+            {/* Votaciones de la Comunidad (Debajo de Explorar por Género / Radar) */}
+            {(() => {
+              const { poll: relevantPoll, isDirectParticipant } = findRelevantPollForSeries(series);
+              return (
+                <section aria-labelledby="sidebar-polls-heading" className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <div className="flex items-center gap-2">
+                      <Vote className="h-4 w-4 text-[#9333EA]" />
+                      <h2
+                        id="sidebar-polls-heading"
+                        className="font-display text-base font-bold text-white"
                       >
-                        Tipo de corrección
-                      </label>
-                      <select
-                        id="contrib-type"
-                        value={contributionType}
-                        onChange={(e) =>
-                          setContributionType(
-                            e.target.value as 'manga_bridge' | 'filler_guide' | 'other'
-                          )
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-sm text-white focus:border-[#9333EA] focus:outline-none"
-                      >
-                        <option value="manga_bridge">Puente Anime → Manga</option>
-                        <option value="filler_guide">Episodios de Relleno</option>
-                        <option value="other">Otro dato técnico</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="contrib-volume"
-                        className="mb-1.5 block text-xs font-medium text-zinc-300"
-                      >
-                        Tomo sugerido (opcional)
-                      </label>
-                      <input
-                        id="contrib-volume"
-                        type="text"
-                        maxLength={80}
-                        value={suggestedVolume}
-                        onChange={(e) => setSuggestedVolume(e.target.value)}
-                        placeholder="Ej. Tomo 9"
-                        className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="contrib-chapter"
-                        className="mb-1.5 block text-xs font-medium text-zinc-300"
-                      >
-                        Capítulo / Episodios (opcional)
-                      </label>
-                      <input
-                        id="contrib-chapter"
-                        type="text"
-                        maxLength={80}
-                        value={suggestedChapter}
-                        onChange={(e) => setSuggestedChapter(e.target.value)}
-                        placeholder="Ej. Cap. 74 o Ep. 12–13"
-                        className="min-h-[44px] w-full rounded-xl border border-[#27272A] bg-[#08080A] px-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
-                      />
+                        Votaciones de la Comunidad
+                      </h2>
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="contrib-notes"
-                      className="mb-1.5 block text-xs font-medium text-zinc-300"
-                    >
-                      Detalle del aporte
-                    </label>
-                    <textarea
-                      id="contrib-notes"
-                      required
-                      minLength={5}
-                      maxLength={1000}
-                      rows={3}
-                      value={contributionNotes}
-                      onChange={(e) => setContributionNotes(e.target.value)}
-                      placeholder="Describe brevemente en qué capítulo o tomo continúa el anime, o qué episodios son relleno..."
-                      className="w-full rounded-xl border border-[#27272A] bg-[#08080A] p-3 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:border-[#9333EA] focus:outline-none"
-                    />
-                  </div>
+                  <p className="px-1 text-xs text-zinc-400">
+                    {isDirectParticipant
+                      ? `${series.title} participa en esta encuesta de la comunidad.`
+                      : 'Encuesta destacada de la semana en Tenkai Radar.'}
+                  </p>
 
-                  {contributionError && (
-                    <p className="text-xs text-rose-300">{contributionError}</p>
+                  {pollError && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+                      {pollError}
+                    </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-end gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setContributionOpen(false)}
-                      className="min-h-[44px] rounded-xl border border-[#27272A] bg-[#08080A] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submittingContribution}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA] disabled:opacity-60"
-                    >
-                      {submittingContribution && <Loader2 className="h-4 w-4 animate-spin" />}
-                      <span>Enviar aporte</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </section>
+                  <PollCard
+                    poll={relevantPoll}
+                    summary={pollSummaries[relevantPoll.id]}
+                    allPool={allPool}
+                    extraCoversByMalId={extraCoversByMalId}
+                    variant="sidebar"
+                    highlightMalId={series.animeMalId}
+                    votingPollId={votingPollId}
+                    votingOptionId={votingOptionId}
+                    onVote={onVotePoll}
+                    footerAction={
+                      <button
+                        type="button"
+                        onClick={() => onSelectNavMode('votaciones')}
+                        className="inline-flex items-center gap-1 font-semibold text-[#C084FC] transition-colors hover:text-white whitespace-nowrap"
+                      >
+                        <span>Ver todas las votaciones →</span>
+                      </button>
+                    }
+                  />
+                </section>
+              );
+            })()}
+          </aside>
         </div>
       </div>
     </article>
