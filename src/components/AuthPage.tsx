@@ -10,6 +10,35 @@ interface AuthPageProps {
   onSuccess: () => void;
 }
 
+function translateAuthErrorEs(rawMessage: string): string {
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('invalid login credentials')) {
+    return 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Tu correo aún no ha sido confirmado. Revisa tu bandeja de entrada o carpeta de spam.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'Este correo ya está registrado. Intenta iniciar sesión.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'La contraseña debe tener al menos 6 caracteres.';
+  }
+  if (lower.includes('unable to validate email') || lower.includes('invalid format')) {
+    return 'El formato del correo electrónico no es válido.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Demasiados intentos seguidos. Espera unos minutos e inténtalo nuevamente.';
+  }
+  if (lower.includes('provider is not enabled')) {
+    return 'El acceso con Google aún no está habilitado en este proyecto.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network')) {
+    return 'Error de conexión. Verifica tu internet e inténtalo otra vez.';
+  }
+  return rawMessage;
+}
+
 export function AuthPage({
   initialMode = 'login',
   contextMessage,
@@ -35,7 +64,7 @@ export function AuthPage({
 
     if (!supabase || !isSupabaseConfigured) {
       setErrorMsg(
-        'Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en tus variables de entorno.'
+        'El servicio de cuentas no está disponible temporalmente. Inténtalo más tarde.'
       );
       return;
     }
@@ -74,11 +103,11 @@ export function AuthPage({
         }
       }
     } catch (err) {
-      const msg =
+      const raw =
         err instanceof Error
           ? err.message
           : 'No pudimos completar la autenticación. Intenta de nuevo.';
-      setErrorMsg(msg);
+      setErrorMsg(translateAuthErrorEs(raw));
     } finally {
       setLoading(false);
     }
@@ -87,9 +116,7 @@ export function AuthPage({
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
     if (!supabase || !isSupabaseConfigured) {
-      setErrorMsg(
-        'Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY para usar Google OAuth.'
-      );
+      setErrorMsg('El acceso con Google no está disponible temporalmente.');
       return;
     }
 
@@ -103,9 +130,9 @@ export function AuthPage({
       });
       if (error) throw error;
     } catch (err) {
-      const msg =
+      const raw =
         err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.';
-      setErrorMsg(msg);
+      setErrorMsg(translateAuthErrorEs(raw));
       setLoading(false);
     }
   };

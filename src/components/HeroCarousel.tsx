@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { BookOpen, ChevronLeft, ChevronRight, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimeSeries } from '../types/series';
+import { looksSpanish, translateTextToSpanish } from '../services/translateEs';
 import { getCountdownFromAiringAt } from '../utils/countdown';
 
 interface HeroCarouselProps {
@@ -13,70 +14,6 @@ interface HeroCarouselProps {
 
 const SLIDE_DURATION_MS = 10000;
 
-interface YTPlayerInstance {
-  mute: () => void;
-  unMute: () => void;
-  playVideo: () => void;
-  seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
-  getPlayerState?: () => number;
-  getIframe?: () => HTMLIFrameElement | null;
-  destroy: () => void;
-}
-
-interface YTNamespace {
-  Player: new (
-    el: HTMLElement,
-    options: {
-      videoId: string;
-      playerVars?: Record<string, string | number>;
-      events?: {
-        onReady?: (e: { target: YTPlayerInstance }) => void;
-        onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
-        onError?: () => void;
-      };
-    }
-  ) => YTPlayerInstance;
-}
-
-declare global {
-  interface Window {
-    YT?: YTNamespace;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let ytApiPromise: Promise<YTNamespace> | null = null;
-
-function loadYouTubeIframeApi(): Promise<YTNamespace> {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('No window'));
-  }
-  if (window.YT && window.YT.Player) {
-    return Promise.resolve(window.YT);
-  }
-  if (ytApiPromise) return ytApiPromise;
-
-  ytApiPromise = new Promise((resolve) => {
-    const prevReady = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (prevReady) prevReady();
-      if (window.YT) resolve(window.YT);
-    };
-
-    const existingScript = document.querySelector(
-      'script[src="https://www.youtube.com/iframe_api"]'
-    );
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      document.head.appendChild(script);
-    }
-  });
-
-  return ytApiPromise;
-}
-
 export function HeroCarousel({
   slides,
   nowMs,
@@ -84,147 +21,39 @@ export function HeroCarousel({
   onOpenDetail,
 }: HeroCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isMuted, setIsMuted] = useState(true);
-  const [isVideoVisible, setIsVideoVisible] = useState(false);
-
-  const playerHostRef = useRef<HTMLDivElement>(null);
-  const playerRef = useRef<YTPlayerInstance | null>(null);
-  const revealTimeoutRef = useRef<number | null>(null);
-  const isMutedRef = useRef(isMuted);
-  isMutedRef.current = isMuted;
-
-  const clearRevealTimeout = () => {
-    if (revealTimeoutRef.current !== null) {
-      window.clearTimeout(revealTimeoutRef.current);
-      revealTimeoutRef.current = null;
-    }
-  };
+  const [translatedSynopses, setTranslatedSynopses] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (slides.length <= 1) return;
     const timer = window.setInterval(() => {
-      clearRevealTimeout();
-      setIsVideoVisible(false);
       setActiveIndex((prev) => (prev + 1) % slides.length);
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
   }, [slides.length, activeIndex]);
 
   const active = slides[activeIndex % Math.max(1, slides.length)];
-  const ytId = active?.trailerYoutubeId;
-  const startSec = active?.trailerStartSec ?? 15;
 
   useEffect(() => {
-    clearRevealTimeout();
-    setIsVideoVisible(false);
-
-    if (!ytId || !playerHostRef.current) return;
-
-    let cancelled = false;
-    const hostEl = playerHostRef.current;
-    hostEl.innerHTML = '';
-    const mountNode = document.createElement('div');
-    mountNode.className = 'h-full w-full';
-    hostEl.appendChild(mountNode);
-
-    loadYouTubeIframeApi()
-      .then((YT) => {
-        if (cancelled || !hostEl.isConnected) return;
-
-        const player = new YT.Player(mountNode, {
-          videoId: ytId,
-          playerVars: {
-            autoplay: 1,
-            mute: 1,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            iv_load_policy: 3,
-            modestbranding: 1,
-            playsinline: 1,
-            rel: 0,
-            showinfo: 0,
-            start: startSec,
-            origin: window.location.origin,
-          },
-          events: {
-            onReady: (e) => {
-              if (cancelled) return;
-              const iframe = e.target.getIframe?.();
-              if (iframe) {
-                iframe.setAttribute('allow', 'autoplay; encrypted-media');
-              }
-              if (isMutedRef.current) {
-                e.target.mute();
-              } else {
-                e.target.unMute();
-              }
-              if (e.target.getPlayerState?.() !== 1) {
-                e.target.playVideo();
-              }
-            },
-            onStateChange: (e) => {
-              if (cancelled) return;
-              clearRevealTimeout();
-
-              if (e.data === 1) {
-                revealTimeoutRef.current = window.setTimeout(() => {
-                  if (!cancelled && e.target.getPlayerState?.() === 1) {
-                    setIsVideoVisible(true);
-                  }
-                }, 650);
-              } else if (e.data === 0) {
-                setIsVideoVisible(false);
-                e.target.seekTo(startSec, true);
-                e.target.playVideo();
-              } else {
-                setIsVideoVisible(false);
-              }
-            },
-            onError: () => {
-              if (!cancelled) {
-                clearRevealTimeout();
-                setIsVideoVisible(false);
-              }
-            },
-          },
-        });
-
-        playerRef.current = player;
-      })
-      .catch(() => {
-        if (!cancelled) {
-          clearRevealTimeout();
-          setIsVideoVisible(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-      clearRevealTimeout();
-      setIsVideoVisible(false);
-      try {
-        playerRef.current?.destroy();
-      } catch {
-        // Ignore
+    const controller = new AbortController();
+    for (const slide of slides) {
+      const candidate =
+        spoilerFreeMode || !slide.shortSynopsisSpoiler
+          ? slide.shortSynopsisSafe
+          : slide.shortSynopsisSpoiler;
+      if (candidate && !looksSpanish(candidate) && !translatedSynopses[slide.id]) {
+        translateTextToSpanish(candidate, controller.signal)
+          .then((es) => {
+            if (!controller.signal.aborted && es) {
+              setTranslatedSynopses((prev) =>
+                prev[slide.id] === es ? prev : { ...prev, [slide.id]: es }
+              );
+            }
+          })
+          .catch(() => {});
       }
-      playerRef.current = null;
-    };
-  }, [ytId, startSec]);
-
-  const toggleMute = () => {
-    const nextMuted = !isMuted;
-    setIsMuted(nextMuted);
-    try {
-      if (nextMuted) {
-        playerRef.current?.mute();
-      } else {
-        playerRef.current?.unMute();
-      }
-    } catch {
-      // Ignore
     }
-  };
+    return () => controller.abort();
+  }, [slides, spoilerFreeMode, translatedSynopses]);
 
   if (slides.length === 0 || !active) return null;
 
@@ -235,14 +64,18 @@ export function HeroCarousel({
       : null;
 
   const bgImage = active.backdropUrl || active.coverUrl;
-  const synopsis =
+  const rawSynopsis =
     spoilerFreeMode || !active.shortSynopsisSpoiler
       ? active.shortSynopsisSafe
       : active.shortSynopsisSpoiler;
 
+  const synopsis =
+    translatedSynopses[active.id] ||
+    (looksSpanish(rawSynopsis)
+      ? rawSynopsis
+      : 'Estreno destacado sincronizado en vivo en Tenkai Radar.');
+
   const changeSlide = (targetIndex: number) => {
-    clearRevealTimeout();
-    setIsVideoVisible(false);
     setActiveIndex(targetIndex);
   };
 
@@ -251,17 +84,20 @@ export function HeroCarousel({
 
   return (
     <section
-      aria-label="Estrenos en vivo destacados"
+      aria-label="Animes destacados"
       className="relative mt-[60px] h-[55vh] min-h-[420px] md:h-[72vh] md:max-h-[780px] w-full overflow-hidden bg-[#08080A]"
     >
-      {/* Fondo estático de alta resolución */}
+      {/* Fondo estático con imagen de alta resolución y paneo sutil */}
       <AnimatePresence mode="sync">
         <motion.div
           key={`bg-${active.id}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
+          initial={{ opacity: 0, scale: 1.04 }}
+          animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.6 }}
+          transition={{
+            opacity: { duration: 0.7 },
+            scale: { duration: 10, ease: 'easeOut' },
+          }}
           className="absolute inset-0 z-0 overflow-hidden"
         >
           {bgImage ? (
@@ -269,31 +105,13 @@ export function HeroCarousel({
               src={bgImage}
               alt={active.title}
               referrerPolicy="no-referrer"
-              className="h-full w-full object-cover object-center brightness-[0.68]"
+              className="h-full w-full object-cover object-center brightness-[0.72]"
             />
           ) : (
             <div className="h-full w-full bg-gradient-to-br from-[#121216] via-[#08080A] to-[#1f1135]" />
           )}
         </motion.div>
       </AnimatePresence>
-
-      {/* Video YouTube en vivo */}
-      {ytId && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
-        >
-          <div
-            className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[max(100%,177.78vh)] h-[max(100%,56.25vw)] scale-[1.12] ${
-              isVideoVisible
-                ? 'opacity-90 transition-opacity duration-500'
-                : 'opacity-0 transition-none'
-            }`}
-          >
-            <div ref={playerHostRef} className="h-full w-full" />
-          </div>
-        </div>
-      )}
 
       {/* Degradados oscuros en bordes */}
       <div
@@ -309,7 +127,7 @@ export function HeroCarousel({
       <button
         type="button"
         onClick={goPrev}
-        aria-label="Slide anterior"
+        aria-label="Diapositiva anterior"
         className="hidden md:inline-flex absolute left-4 top-1/2 z-30 -translate-y-1/2 h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
       >
         <ChevronLeft className="h-6 w-6" />
@@ -318,7 +136,7 @@ export function HeroCarousel({
       <button
         type="button"
         onClick={goNext}
-        aria-label="Siguiente slide"
+        aria-label="Siguiente diapositiva"
         className="hidden md:inline-flex absolute right-4 top-1/2 z-30 -translate-y-1/2 h-11 w-11 items-center justify-center rounded-full bg-black/45 text-white/80 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
       >
         <ChevronRight className="h-6 w-6" />
@@ -375,7 +193,7 @@ export function HeroCarousel({
         <div className="mt-7 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2" role="tablist" aria-label="Diapositivas destacadas">
             {slides.map((slide, idx) => {
-              const isSelected = idx === activeIndex;
+              const isSelected = idx === activeIndex % slides.length;
               return (
                 <button
                   key={slide.id}
@@ -398,18 +216,6 @@ export function HeroCarousel({
           </div>
         </div>
       </div>
-
-      {ytId && (
-        <button
-          type="button"
-          onClick={toggleMute}
-          aria-label={isMuted ? 'Activar sonido del tráiler' : 'Silenciar tráiler'}
-          title={isMuted ? 'Activar sonido' : 'Silenciar'}
-          className="absolute bottom-5 right-4 sm:right-8 z-30 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#08080A]/75 text-zinc-200 backdrop-blur-md transition-colors hover:border-white/40 hover:text-white"
-        >
-          {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-[#A855F7]" />}
-        </button>
-      )}
     </section>
   );
 }

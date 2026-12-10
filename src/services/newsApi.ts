@@ -1,6 +1,6 @@
 import { AnimeNewsItem } from '../types/series';
 
-const NEWS_CACHE_KEY = 'tenkai_pulse_rss_news_v1';
+const NEWS_CACHE_KEY = 'tenkai_pulse_rss_news_es_v2';
 const NEWS_TTL_MS = 1000 * 60 * 20; // 20 minutos
 
 interface Rss2JsonResponse {
@@ -21,6 +21,10 @@ function stripHtml(raw: string): string {
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&#8217;/g, '’')
+    .replace(/&#8220;|&#8221;/g, '"')
+    .replace(/&#8230;/g, '...')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -40,12 +44,16 @@ export async function fetchAnimeNews(signal?: AbortSignal): Promise<AnimeNewsIte
 
   const feeds = [
     {
-      source: 'Anime News Network',
-      url: 'https://www.animenewsnetwork.com/all/rss.xml?ann-edition=us',
+      source: 'Ramen Para Dos',
+      url: 'https://ramenparados.com/feed/',
     },
     {
-      source: 'Crunchyroll News',
-      url: 'https://cr-news-api-service.prd.crunchyrollsvc.com/v1/es-ES/rss',
+      source: 'Areajugones Anime',
+      url: 'https://areajugones.sport.es/anime/feed/',
+    },
+    {
+      source: 'ANMTV',
+      url: 'https://www.anmtvla.com/feeds/posts/default?alt=rss',
     },
   ];
 
@@ -66,7 +74,7 @@ export async function fetchAnimeNews(signal?: AbortSignal): Promise<AnimeNewsIte
         pubDate: item.pubDate,
         source: feed.source,
         thumbnail: item.thumbnail || item.enclosure?.link || undefined,
-        excerpt: stripHtml(item.description || '').slice(0, 140),
+        excerpt: stripHtml(item.description || '').slice(0, 160),
       }));
 
       try {

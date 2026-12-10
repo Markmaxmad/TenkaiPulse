@@ -6,10 +6,10 @@ import {
   BookOpen,
   Calendar,
   ChevronRight,
-  Loader2,
   Newspaper,
   Star,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AnimeDetailPage } from './components/AnimeDetailPage';
 import { AuthPage } from './components/AuthPage';
 import { CarouselRow } from './components/CarouselRow';
@@ -18,10 +18,14 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroCarousel } from './components/HeroCarousel';
 import { LoginBenefitsBlock } from './components/LoginBenefitsBlock';
+import { MissionTitleBanner } from './components/MissionTitleBanner';
 import { NewsSectionView } from './components/NewsSectionView';
+import { RadarIntroStage, RadarLoaderInline } from './components/RadarIntro';
+import { SearchResultsView } from './components/SearchResultsView';
 import { SeriesCard } from './components/SeriesCard';
 import { WeeklyCalendarView } from './components/WeeklyCalendarView';
 import { SERIES_CATALOG } from './data/seriesCatalog';
+import { rankAndFilterSearchResults } from './utils/searchMatch';
 import {
   fetchAnimeByTheme,
   fetchReleasingAnime,
@@ -54,6 +58,26 @@ import {
 } from './types/series';
 
 const SPOILER_STORAGE_KEY = 'tenkai_pulse_spoiler_free';
+const LAST_HERO_IDS_KEY = 'tenkai_last_hero_ids';
+
+function readPreviousHeroIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(LAST_HERO_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function seededSlideOrder(seed: number, numericId: number): number {
+  let x = (seed ^ Math.imul(numericId + 1, 2654435761)) >>> 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 2246822519) >>> 0;
+  x ^= x >>> 13;
+  return x >>> 0;
+}
 
 function parseAnimeIdFromHash(hash: string): number | null {
   const match = hash.match(/^#\/anime\/(\d+)/);
@@ -64,6 +88,13 @@ function parseAnimeIdFromHash(hash: string): number | null {
 
 function isLoginHash(hash: string): boolean {
   return /^#\/login(?:\/|\?|$)/.test(hash);
+}
+
+function parseSearchQueryFromHash(hash: string): string | null {
+  const match = hash.match(/^#\/buscar(?:\?(.*))?$/);
+  if (!match) return null;
+  const params = new URLSearchParams(match[1] || '');
+  return params.get('q') || '';
 }
 
 function buildFallbackSeriesFromEntry(entry: {
@@ -114,14 +145,28 @@ export default function App() {
   const [newsItems, setNewsItems] = useState<AnimeNewsItem[]>([]);
   const [loadingNews, setLoadingNews] = useState(false);
 
-  const [navMode, setNavMode] = useState<NavFilterMode>('inicio');
+  const [navMode, setNavMode] = useState<NavFilterMode>(() =>
+    parseSearchQueryFromHash(window.location.hash) !== null ? 'buscar' : 'inicio'
+  );
   const [selectedTheme, setSelectedTheme] = useState<ThemeFilter | null>(null);
   const [themeResults, setThemeResults] = useState<AnimeSeries[]>([]);
   const [loadingTheme, setLoadingTheme] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState<string>(
+    () => parseSearchQueryFromHash(window.location.hash) || ''
+  );
+  const [submittedSearchQuery, setSubmittedSearchQuery] = useState<string>(
+    () => parseSearchQueryFromHash(window.location.hash) || ''
+  );
   const [liveSearchResults, setLiveSearchResults] = useState<AnimeSeries[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
+
+  // Pantalla de radar inicial centrada con el logotipo buscando señal antes de mostrar los animes
+  const [showRadarIntro, setShowRadarIntro] = useState<boolean>(() => {
+    const hash = window.location.hash;
+    if (parseAnimeIdFromHash(hash) !== null || isLoginHash(hash)) return false;
+    return true;
+  });
 
   const [spoilerFreeMode, setSpoilerFreeMode] = useState<boolean>(() => {
     try {
@@ -148,6 +193,11 @@ export default function App() {
 
   const savedScrollYRef = useRef<number>(0);
   const returnHashAfterAuthRef = useRef<string>('');
+  const [heroPageSeed] = useState<number>(() => Math.floor(Math.random() * 1_000_000_000));
+  const previousHeroIdsRef = useRef<Set<string> | null>(null);
+  if (previousHeroIdsRef.current === null) {
+    previousHeroIdsRef.current = readPreviousHeroIds();
+  }
 
   // Reloj en tiempo real cada segundo para cuentas regresivas exactas
   useEffect(() => {
@@ -208,6 +258,19 @@ export default function App() {
       // Ignore storage errors
     }
   }, [spoilerFreeMode]);
+
+  // Temporizador de intro radar centrada antes de presentar los animes
+  useEffect(() => {
+    if (!showRadarIntro) return;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = prefersReduced ? 180 : 1250;
+    const timer = window.setTimeout(() => {
+      setShowRadarIntro(false);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [showRadarIntro]);
 
   // Carga inicial en tiempo real desde AniList GraphQL
   useEffect(() => {
@@ -270,9 +333,12 @@ export default function App() {
     return () => controller.abort();
   }, [navMode, newsItems.length]);
 
-  // Búsqueda en vivo en AniList GraphQL
+  // Búsqueda en vivo en AniList GraphQL (sincronizada con dropdown y página de resultados)
+  const activeSearchTerm =
+    navMode === 'buscar' && !searchQuery.trim() ? submittedSearchQuery : searchQuery;
+
   useEffect(() => {
-    const trimmed = searchQuery.trim();
+    const trimmed = activeSearchTerm.trim();
     if (trimmed.length < 2) {
       setLiveSearchResults([]);
       setIsSearchingLive(false);
@@ -292,13 +358,13 @@ export default function App() {
       } catch {
         if (!controller.signal.aborted) setIsSearchingLive(false);
       }
-    }, 320);
+    }, 260);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery]);
+  }, [activeSearchTerm]);
 
   // Fusión inteligente: preserva guía de Tomo/Relleno curada
   const mergeWithCurated = useCallback(
@@ -324,15 +390,56 @@ export default function App() {
   );
 
   const heroSlides = useMemo(() => {
-    const mergedReleasing = mergeWithCurated(releasingNow);
-    const withTrailers = mergedReleasing.filter((s) => Boolean(s.trailerYoutubeId));
-    const withoutTrailers = mergedReleasing.filter((s) => !s.trailerYoutubeId);
-    const liveTop = [...withTrailers, ...withoutTrailers].slice(0, 5);
+    const poolMap = new Map<number, AnimeSeries>();
+    for (const c of curatedCatalog) poolMap.set(getSeriesNumericKey(c), c);
+    for (const r of mergeWithCurated(releasingNow)) poolMap.set(getSeriesNumericKey(r), r);
+    for (const u of mergeWithCurated(upcomingNow)) {
+      const key = getSeriesNumericKey(u);
+      if (!poolMap.has(key)) poolMap.set(key, u);
+    }
 
-    if (liveTop.length >= 3) return liveTop;
+    const candidates = Array.from(poolMap.values()).filter((s) =>
+      Boolean(s.backdropUrl || s.coverUrl)
+    );
+    const prevIds = previousHeroIdsRef.current ?? new Set<string>();
 
-    return curatedCatalog.filter((s) => Boolean(s.trailerYoutubeId)).slice(0, 5);
-  }, [releasingNow, curatedCatalog, mergeWithCurated]);
+    const sortBySeed = (items: AnimeSeries[]) =>
+      [...items].sort(
+        (a, b) =>
+          seededSlideOrder(heroPageSeed, getSeriesNumericKey(a)) -
+          seededSlideOrder(heroPageSeed, getSeriesNumericKey(b))
+      );
+
+    const fresh = candidates.filter((s) => !prevIds.has(s.id));
+    const repeated = candidates.filter((s) => prevIds.has(s.id));
+
+    const freshWithBackdrop = sortBySeed(fresh.filter((s) => Boolean(s.backdropUrl)));
+    const freshCoverOnly = sortBySeed(fresh.filter((s) => !s.backdropUrl));
+    const repeatedWithBackdrop = sortBySeed(repeated.filter((s) => Boolean(s.backdropUrl)));
+    const repeatedCoverOnly = sortBySeed(repeated.filter((s) => !s.backdropUrl));
+
+    return [
+      ...freshWithBackdrop,
+      ...freshCoverOnly,
+      ...repeatedWithBackdrop,
+      ...repeatedCoverOnly,
+    ].slice(0, 5);
+  }, [curatedCatalog, releasingNow, upcomingNow, mergeWithCurated, heroPageSeed]);
+
+  useEffect(() => {
+    if (heroSlides.length === 0) return;
+    const isHydrated =
+      releasingNow.length > 0 || heroSlides.some((slide) => Boolean(slide.backdropUrl));
+    if (!isHydrated) return;
+    try {
+      localStorage.setItem(
+        LAST_HERO_IDS_KEY,
+        JSON.stringify(heroSlides.map((slide) => slide.id))
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [heroSlides, releasingNow.length]);
 
   const radarWeeklyRow = useMemo(() => {
     const merged = mergeWithCurated(releasingNow);
@@ -465,7 +572,7 @@ export default function App() {
     [selectedSeries, loginPageOpen]
   );
 
-  // Sincronización con botón Atrás/Adelante del navegador (#/anime/:id y #/login)
+  // Sincronización con botón Atrás/Adelante del navegador (#/anime/:id, #/login y #/buscar?q=...)
   useEffect(() => {
     let activeController: AbortController | null = null;
 
@@ -479,10 +586,23 @@ export default function App() {
       }
 
       setLoginPageOpen(false);
+
+      const searchFromHash = parseSearchQueryFromHash(window.location.hash);
+      if (searchFromHash !== null) {
+        setSelectedSeries(null);
+        setLoadingHashSeries(false);
+        setSubmittedSearchQuery(searchFromHash);
+        setSearchQuery(searchFromHash);
+        setNavMode('buscar');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       const hashId = parseAnimeIdFromHash(window.location.hash);
       if (hashId === null) {
         setSelectedSeries(null);
         setLoadingHashSeries(false);
+        setNavMode((prev) => (prev === 'buscar' ? 'inicio' : prev));
         const targetY = savedScrollYRef.current;
         window.requestAnimationFrame(() => {
           window.scrollTo({ top: targetY, behavior: 'auto' });
@@ -529,7 +649,8 @@ export default function App() {
 
     if (
       parseAnimeIdFromHash(window.location.hash) !== null ||
-      isLoginHash(window.location.hash)
+      isLoginHash(window.location.hash) ||
+      parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       syncFromHash();
     }
@@ -542,14 +663,18 @@ export default function App() {
   }, [allCombinedPool, liveSearchResults, mergeWithCurated]);
 
   const handleSelectNavMode = (mode: NavFilterMode) => {
-    setSearchQuery('');
+    setShowRadarIntro(false);
+    if (mode !== 'buscar') {
+      setSearchQuery('');
+    }
     setSelectedSeries(null);
     setLoginPageOpen(false);
     setAuthMessage(null);
     setLoadingHashSeries(false);
     if (
       window.location.hash.startsWith('#/anime/') ||
-      isLoginHash(window.location.hash)
+      isLoginHash(window.location.hash) ||
+      parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       window.history.replaceState(
         null,
@@ -561,7 +686,26 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleSubmitSearch = useCallback((nextQuery: string) => {
+    const cleaned = nextQuery.trim();
+    if (!cleaned) return;
+    setShowRadarIntro(false);
+    setSelectedSeries(null);
+    setLoginPageOpen(false);
+    setAuthMessage(null);
+    setLoadingHashSeries(false);
+    setSearchQuery(cleaned);
+    setSubmittedSearchQuery(cleaned);
+    setNavMode('buscar');
+    const targetHash = `#/buscar?q=${encodeURIComponent(cleaned)}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleSelectTheme = (theme: ThemeFilter) => {
+    setShowRadarIntro(false);
     setSearchQuery('');
     setSelectedSeries(null);
     setLoginPageOpen(false);
@@ -569,7 +713,8 @@ export default function App() {
     setLoadingHashSeries(false);
     if (
       window.location.hash.startsWith('#/anime/') ||
-      isLoginHash(window.location.hash)
+      isLoginHash(window.location.hash) ||
+      parseSearchQueryFromHash(window.location.hash) !== null
     ) {
       window.history.replaceState(
         null,
@@ -764,20 +909,34 @@ export default function App() {
   );
 
   const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return [];
-    const localMatches = curatedCatalog.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        (s.altTitle?.toLowerCase().includes(q) ?? false) ||
-        s.genres.some((g) => g.toLowerCase().includes(q))
-    );
-    const localIds = new Set(localMatches.map((m) => m.animeMalId));
-    const mergedLive = mergeWithCurated(liveSearchResults).filter(
-      (l) => !localIds.has(l.animeMalId)
-    );
-    return [...localMatches, ...mergedLive];
-  }, [curatedCatalog, liveSearchResults, searchQuery, mergeWithCurated]);
+    const poolMap = new Map<number, AnimeSeries>();
+    for (const item of allCombinedPool) {
+      poolMap.set(item.animeMalId, item);
+    }
+    for (const live of mergeWithCurated(liveSearchResults)) {
+      if (!poolMap.has(live.animeMalId)) {
+        poolMap.set(live.animeMalId, live);
+      }
+    }
+    return rankAndFilterSearchResults(Array.from(poolMap.values()), q);
+  }, [allCombinedPool, liveSearchResults, searchQuery, mergeWithCurated]);
+
+  const submittedSearchMatches = useMemo(() => {
+    const q = submittedSearchQuery.trim();
+    if (!q) return [];
+    const poolMap = new Map<number, AnimeSeries>();
+    for (const item of allCombinedPool) {
+      poolMap.set(item.animeMalId, item);
+    }
+    for (const live of mergeWithCurated(liveSearchResults)) {
+      if (!poolMap.has(live.animeMalId)) {
+        poolMap.set(live.animeMalId, live);
+      }
+    }
+    return rankAndFilterSearchResults(Array.from(poolMap.values()), q);
+  }, [allCombinedPool, liveSearchResults, submittedSearchQuery, mergeWithCurated]);
 
   const myListSeries = useMemo(() => {
     return watchlist.map((entry) => {
@@ -854,6 +1013,20 @@ export default function App() {
     );
   }, [selectedSeries, allCombinedPool, liveSearchResults]);
 
+  const currentViewKey = showRadarIntro
+    ? 'radar-intro'
+    : loginPageOpen
+    ? 'login'
+    : loadingHashSeries && !activeAnimePageSeries
+    ? 'loading-anime'
+    : activeAnimePageSeries
+    ? `anime-${activeAnimePageSeries.id}`
+    : navMode === 'buscar'
+    ? `buscar-${submittedSearchQuery}`
+    : navMode === 'tema'
+    ? `tema-${selectedTheme?.id || 'all'}`
+    : navMode;
+
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#08080A] text-zinc-100 flex flex-col">
       <Header
@@ -864,6 +1037,7 @@ export default function App() {
         onSurpriseMe={handleSurpriseMe}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onSubmitSearch={handleSubmitSearch}
         searchResults={searchMatches}
         isSearchingLive={isSearchingLive}
         nowMs={nowMs}
@@ -876,286 +1050,308 @@ export default function App() {
       />
 
       <main className="flex-1 pb-16">
-        {loginPageOpen ? (
-          <AuthPage
-            initialMode={authMode}
-            contextMessage={authMessage}
-            onSuccess={handleAuthSuccess}
-          />
-        ) : loadingHashSeries && !activeAnimePageSeries ? (
-          <div className="flex min-h-[65vh] items-center justify-center gap-3 pt-20 text-zinc-300">
-            <Loader2 className="h-5 w-5 animate-spin text-[#9333EA]" />
-            <span className="text-sm">Cargando página de la serie...</span>
-          </div>
-        ) : activeAnimePageSeries ? (
-          <AnimeDetailPage
-            series={activeAnimePageSeries}
-            nowMs={nowMs}
-            spoilerFreeMode={spoilerFreeMode}
-            user={user}
-            isInWatchlist={isSeriesInWatchlist(activeAnimePageSeries)}
-            userRating={getSeriesUserRating(activeAnimePageSeries)}
-            onToggleWatchlist={handleToggleWatchlist}
-            onSaveRating={handleSaveRating}
-            onDeleteRating={handleDeleteRating}
-            onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
-            onSelectRelatedAnime={handleSelectRelatedAnime}
-          />
-        ) : navMode === 'calendario' ? (
-          <WeeklyCalendarView
-            entries={weeklySchedule}
-            loading={loadingSchedule}
-            nowMs={nowMs}
-            onSelectSeries={openAnimePage}
-            onBackHome={() => handleSelectNavMode('inicio')}
-          />
-        ) : navMode === 'directorio-az' ? (
-          <DirectoryAZView
-            baseCatalog={allCombinedPool}
-            nowMs={nowMs}
-            onSelectSeries={openAnimePage}
-            onBackHome={() => handleSelectNavMode('inicio')}
-          />
-        ) : navMode === 'novedades' ? (
-          <NewsSectionView
-            news={newsItems}
-            loadingNews={loadingNews}
-            recentReleases={radarWeeklyRow}
-            nowMs={nowMs}
-            onSelectSeries={openAnimePage}
-            onBackHome={() => handleSelectNavMode('inicio')}
-          />
-        ) : navMode !== 'inicio' ? (
-          <section className="mx-auto max-w-[1440px] px-4 pt-24 sm:px-6 lg:px-8">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                  {navHeadingLabel}
-                </h1>
-                <p className="mt-1 font-mono text-xs text-zinc-400 tabular-nums">
-                  {loadingTheme ? 'Consultando AniList...' : `${filteredGridItems.length} series`}
-                </p>
-              </div>
+        <AnimatePresence mode="wait">
+          {showRadarIntro ? (
+            <RadarIntroStage key="radar-intro" label="Buscando señal de estrenos en vivo..." />
+          ) : (
+            <motion.div
+              key={currentViewKey}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {loginPageOpen ? (
+                <AuthPage
+                  initialMode={authMode}
+                  contextMessage={authMessage}
+                  onSuccess={handleAuthSuccess}
+                />
+              ) : loadingHashSeries && !activeAnimePageSeries ? (
+                <div className="pt-20">
+                  <RadarLoaderInline label="Sincronizando ficha de la serie..." />
+                </div>
+              ) : activeAnimePageSeries ? (
+                <AnimeDetailPage
+                  series={activeAnimePageSeries}
+                  nowMs={nowMs}
+                  spoilerFreeMode={spoilerFreeMode}
+                  user={user}
+                  isInWatchlist={isSeriesInWatchlist(activeAnimePageSeries)}
+                  userRating={getSeriesUserRating(activeAnimePageSeries)}
+                  onToggleWatchlist={handleToggleWatchlist}
+                  onSaveRating={handleSaveRating}
+                  onDeleteRating={handleDeleteRating}
+                  onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
+                  onSelectRelatedAnime={handleSelectRelatedAnime}
+                />
+              ) : navMode === 'buscar' ? (
+                <SearchResultsView
+                  query={submittedSearchQuery}
+                  results={submittedSearchMatches}
+                  isSearching={isSearchingLive}
+                  nowMs={nowMs}
+                  onSubmitQuery={handleSubmitSearch}
+                  onSelectSeries={openAnimePage}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
+              ) : navMode === 'calendario' ? (
+                <WeeklyCalendarView
+                  entries={weeklySchedule}
+                  loading={loadingSchedule}
+                  nowMs={nowMs}
+                  onSelectSeries={openAnimePage}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
+              ) : navMode === 'directorio-az' ? (
+                <DirectoryAZView
+                  baseCatalog={allCombinedPool}
+                  nowMs={nowMs}
+                  onSelectSeries={openAnimePage}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
+              ) : navMode === 'novedades' ? (
+                <NewsSectionView
+                  news={newsItems}
+                  loadingNews={loadingNews}
+                  recentReleases={radarWeeklyRow}
+                  nowMs={nowMs}
+                  onSelectSeries={openAnimePage}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
+              ) : navMode !== 'inicio' ? (
+                <section className="mx-auto max-w-[1440px] px-4 pt-24 sm:px-6 lg:px-8">
+                  <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                        {navHeadingLabel}
+                      </h1>
+                      <p className="mt-1 font-mono text-xs text-zinc-400 tabular-nums">
+                        {loadingTheme ? 'Consultando AniList...' : `${filteredGridItems.length} series`}
+                      </p>
+                    </div>
 
-              <button
-                type="button"
-                onClick={() => handleSelectNavMode('inicio')}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#121216] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Volver al Inicio</span>
-              </button>
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNavMode('inicio')}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#121216] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Volver al Inicio</span>
+                    </button>
+                  </div>
 
-            {loadingTheme ? (
-              <div className="flex items-center gap-2.5 py-16 text-zinc-400">
-                <Loader2 className="h-5 w-5 animate-spin text-[#9333EA]" />
-                <span className="text-sm">Cargando catálogo en tiempo real...</span>
-              </div>
-            ) : (navMode === 'mi-lista' || navMode === 'mis-valoraciones') &&
-              filteredGridItems.length === 0 ? (
-              <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-8 text-center">
-                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#9333EA]/15 text-[#9333EA]">
-                  {navMode === 'mi-lista' ? (
-                    <Bookmark className="h-6 w-6" />
+                  {loadingTheme ? (
+                    <RadarLoaderInline label="Cargando catálogo en tiempo real..." />
+                  ) : (navMode === 'mi-lista' || navMode === 'mis-valoraciones') &&
+                    filteredGridItems.length === 0 ? (
+                    <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-8 text-center">
+                      <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#9333EA]/15 text-[#9333EA]">
+                        {navMode === 'mi-lista' ? (
+                          <Bookmark className="h-6 w-6" />
+                        ) : (
+                          <Star className="h-6 w-6" />
+                        )}
+                      </span>
+                      <h2 className="mt-4 font-display text-lg font-bold text-white">
+                        {navMode === 'mi-lista'
+                          ? 'Tu lista de seguimiento está vacía'
+                          : 'Aún no has calificado ningún anime'}
+                      </h2>
+                      <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-zinc-400">
+                        {navMode === 'mi-lista'
+                          ? 'Entra a la ficha de cualquier anime y presiona "+ Mi Lista" para seguir sus estrenos.'
+                          : 'Califica tus animes favoritos de 1 a 10 estrellas para ver aquí tu historial y activar recomendaciones personalizadas.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectNavMode('inicio')}
+                        className="mt-5 inline-flex min-h-[44px] items-center rounded-lg bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
+                      >
+                        Explorar catálogo
+                      </button>
+                    </div>
+                  ) : navMode === 'mis-valoraciones' ? (
+                    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+                      {myRatedSeries.map(({ series, userScore }) => (
+                        <div key={series.id} className="space-y-2">
+                          <SeriesCard
+                            series={series}
+                            nowMs={nowMs}
+                            variant="grid"
+                            showCountdown
+                            onOpenDetail={openAnimePage}
+                          />
+                          <div className="flex items-center justify-between rounded-lg border border-[#27272A] bg-[#141519] px-2.5 py-1.5 text-xs">
+                            <span className="text-zinc-400">Tu nota</span>
+                            <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                              {userScore} / 10
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   ) : (
-                    <Star className="h-6 w-6" />
+                    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+                      {filteredGridItems.map((series) => (
+                        <SeriesCard
+                          key={series.id}
+                          series={series}
+                          nowMs={nowMs}
+                          variant="grid"
+                          showCountdown
+                          onOpenDetail={openAnimePage}
+                        />
+                      ))}
+                    </div>
                   )}
-                </span>
-                <h2 className="mt-4 font-display text-lg font-bold text-white">
-                  {navMode === 'mi-lista'
-                    ? 'Tu lista de seguimiento está vacía'
-                    : 'Aún no has calificado ningún anime'}
-                </h2>
-                <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-zinc-400">
-                  {navMode === 'mi-lista'
-                    ? 'Entra a la ficha de cualquier anime y presiona "+ Mi Lista" para seguir sus estrenos.'
-                    : 'Califica tus animes favoritos de 1 a 10 estrellas para ver aquí tu historial y activar recomendaciones personalizadas.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleSelectNavMode('inicio')}
-                  className="mt-5 inline-flex min-h-[44px] items-center rounded-lg bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
-                >
-                  Explorar catálogo
-                </button>
-              </div>
-            ) : navMode === 'mis-valoraciones' ? (
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
-                {myRatedSeries.map(({ series, userScore }) => (
-                  <div key={series.id} className="space-y-2">
-                    <SeriesCard
-                      series={series}
+                </section>
+              ) : (
+                <>
+                  <HeroCarousel
+                    slides={heroSlides}
+                    nowMs={nowMs}
+                    spoilerFreeMode={spoilerFreeMode}
+                    onOpenDetail={openAnimePage}
+                  />
+
+                  <div className="mt-6 sm:mt-8 relative z-20 space-y-9 sm:space-y-12">
+                    {/* Accesos rápidos destacados arriba del Radar Semanal */}
+                    <section
+                      aria-label="Accesos rápidos"
+                      className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"
+                    >
+                      <MissionTitleBanner />
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        {/* Botón principal llamativo: Calendario Semanal */}
+                        <button
+                          type="button"
+                          onClick={() => handleSelectNavMode('calendario')}
+                          className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#9333EA] px-4 py-3.5 text-left text-white shadow-lg shadow-[#7C3AED]/25 transition-transform duration-150 hover:scale-[1.01] hover:from-[#8B5CF6] hover:to-[#A855F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-black/20">
+                              <Calendar className="h-5 w-5 text-white" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-display text-sm sm:text-base font-extrabold tracking-tight truncate">
+                                Animes Semanales · Calendario
+                              </p>
+                              <p className="text-[11px] sm:text-xs text-purple-100/90 truncate">
+                                Horarios reales de hoy y los 7 días
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-5 w-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+                        </button>
+
+                        {/* Botón 2: Guías Anime -> Manga */}
+                        <button
+                          type="button"
+                          onClick={() => handleSelectNavMode('guias-manga')}
+                          className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-4 py-3.5 text-left transition-colors hover:border-[#8B5CF6]/70 hover:bg-[#18181f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6]"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#8B5CF6]/15">
+                              <BookOpen className="h-5 w-5 text-[#A855F7]" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-display text-sm sm:text-base font-bold text-white truncate">
+                                Guías Anime → Manga
+                              </p>
+                              <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
+                                Tomo exacto, orden y 0% relleno
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white" />
+                        </button>
+
+                        {/* Botón 3: Noticias y Novedades */}
+                        <button
+                          type="button"
+                          onClick={() => handleSelectNavMode('novedades')}
+                          className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-4 py-3.5 text-left transition-colors hover:border-amber-400/70 hover:bg-[#18181f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-400/15">
+                              <Newspaper className="h-5 w-5 text-amber-400" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-display text-sm sm:text-base font-bold text-white truncate">
+                                Noticias y Novedades
+                              </p>
+                              <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
+                                Titulares del día y estrenos en curso
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white" />
+                        </button>
+                      </div>
+                    </section>
+
+                    {recommendedRow.length > 0 && (
+                      <CarouselRow
+                        id="recomendado-para-ti"
+                        title="Recomendado para ti"
+                        items={recommendedRow}
+                        nowMs={nowMs}
+                        showCountdown
+                        onOpenDetail={openAnimePage}
+                      />
+                    )}
+
+                    <CarouselRow
+                      id="radar-semanal"
+                      title="Radar Semanal (En Emisión Ahora)"
+                      items={radarWeeklyRow}
                       nowMs={nowMs}
-                      variant="grid"
                       showCountdown
                       onOpenDetail={openAnimePage}
                     />
-                    <div className="flex items-center justify-between rounded-lg border border-[#27272A] bg-[#141519] px-2.5 py-1.5 text-xs">
-                      <span className="text-zinc-400">Tu nota</span>
-                      <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                        {userScore} / 10
-                      </span>
-                    </div>
+
+                    {upcomingRow.length > 0 && (
+                      <CarouselRow
+                        id="proximos-estrenos"
+                        title="Próximos Estrenos"
+                        items={upcomingRow}
+                        nowMs={nowMs}
+                        showCountdown
+                        onOpenDetail={openAnimePage}
+                      />
+                    )}
+
+                    <CarouselRow
+                      id="puente-manga"
+                      title="Puente al Manga (¿Dónde continuar?)"
+                      items={mangaBridgeRow}
+                      nowMs={nowMs}
+                      onOpenDetail={openAnimePage}
+                    />
+
+                    <CarouselRow
+                      id="cero-relleno"
+                      title="0% Relleno (Directo al Grano)"
+                      items={fillerFreeRow}
+                      nowMs={nowMs}
+                      onOpenDetail={openAnimePage}
+                    />
+
+                    {!user && (
+                      <LoginBenefitsBlock
+                        variant="section"
+                        onOpenAuth={(mode) => navigateToAuthPage(mode, null)}
+                      />
+                    )}
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
-                {filteredGridItems.map((series) => (
-                  <SeriesCard
-                    key={series.id}
-                    series={series}
-                    nowMs={nowMs}
-                    variant="grid"
-                    showCountdown
-                    onOpenDetail={openAnimePage}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        ) : (
-          <>
-            <HeroCarousel
-              slides={heroSlides}
-              nowMs={nowMs}
-              spoilerFreeMode={spoilerFreeMode}
-              onOpenDetail={openAnimePage}
-            />
-
-            <div className="mt-6 sm:mt-8 relative z-20 space-y-9 sm:space-y-12">
-              {/* Accesos rápidos destacados arriba del Radar Semanal */}
-              <section
-                aria-label="Accesos rápidos"
-                className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"
-              >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {/* Botón principal llamativo: Calendario Semanal */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectNavMode('calendario')}
-                    className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#9333EA] px-4 py-3.5 text-left text-white shadow-lg shadow-[#7C3AED]/25 transition-transform duration-150 hover:scale-[1.01] hover:from-[#8B5CF6] hover:to-[#A855F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-black/20">
-                        <Calendar className="h-5 w-5 text-white" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-display text-sm sm:text-base font-extrabold tracking-tight truncate">
-                          Animes Semanales · Calendario
-                        </p>
-                        <p className="text-[11px] sm:text-xs text-purple-100/90 truncate">
-                          Horarios reales de hoy y los 7 días
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className="h-5 w-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
-                  </button>
-
-                  {/* Botón 2: Guías Anime -> Manga */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectNavMode('guias-manga')}
-                    className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-4 py-3.5 text-left transition-colors hover:border-[#8B5CF6]/70 hover:bg-[#18181f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6]"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#8B5CF6]/15">
-                        <BookOpen className="h-5 w-5 text-[#A855F7]" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-display text-sm sm:text-base font-bold text-white truncate">
-                          Guías Anime → Manga
-                        </p>
-                        <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
-                          Tomo exacto, orden y 0% relleno
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white" />
-                  </button>
-
-                  {/* Botón 3: Noticias y Novedades */}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectNavMode('novedades')}
-                    className="group flex min-h-[60px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-4 py-3.5 text-left transition-colors hover:border-amber-400/70 hover:bg-[#18181f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-400/15">
-                        <Newspaper className="h-5 w-5 text-amber-400" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-display text-sm sm:text-base font-bold text-white truncate">
-                          Noticias y Novedades
-                        </p>
-                        <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
-                          Titulares del día y estrenos en curso
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white" />
-                  </button>
-                </div>
-              </section>
-
-              {recommendedRow.length > 0 && (
-                <CarouselRow
-                  id="recomendado-para-ti"
-                  title="Recomendado para ti"
-                  items={recommendedRow}
-                  nowMs={nowMs}
-                  showCountdown
-                  onOpenDetail={openAnimePage}
-                />
+                </>
               )}
-
-              <CarouselRow
-                id="radar-semanal"
-                title="Radar Semanal (En Emisión Ahora)"
-                items={radarWeeklyRow}
-                nowMs={nowMs}
-                showCountdown
-                onOpenDetail={openAnimePage}
-              />
-
-              {upcomingRow.length > 0 && (
-                <CarouselRow
-                  id="proximos-estrenos"
-                  title="Próximos Estrenos"
-                  items={upcomingRow}
-                  nowMs={nowMs}
-                  showCountdown
-                  onOpenDetail={openAnimePage}
-                />
-              )}
-
-              <CarouselRow
-                id="puente-manga"
-                title="Puente al Manga (¿Dónde continuar?)"
-                items={mangaBridgeRow}
-                nowMs={nowMs}
-                onOpenDetail={openAnimePage}
-              />
-
-              <CarouselRow
-                id="cero-relleno"
-                title="0% Relleno (Directo al Grano)"
-                items={fillerFreeRow}
-                nowMs={nowMs}
-                onOpenDetail={openAnimePage}
-              />
-
-              {!user && (
-                <LoginBenefitsBlock
-                  variant="section"
-                  onOpenAuth={(mode) => navigateToAuthPage(mode, null)}
-                />
-              )}
-            </div>
-          </>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
       <Footer onSelectNavMode={handleSelectNavMode} />

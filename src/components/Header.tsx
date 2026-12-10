@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   Bookmark,
@@ -18,7 +18,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { CRUNCHYROLL_CATEGORIES } from '../services/anilistApi';
+import { CRUNCHYROLL_CATEGORIES, translateGenresToEs } from '../services/anilistApi';
 import { TENKAI_VAULT_BASE_URL } from '../data/seriesCatalog';
 import { AnimeSeries, NavFilterMode, ThemeFilter } from '../types/series';
 import { getCountdownFromAiringAt } from '../utils/countdown';
@@ -35,6 +35,7 @@ interface HeaderProps {
   onSurpriseMe: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
+  onSubmitSearch: (query: string) => void;
   searchResults: AnimeSeries[];
   isSearchingLive: boolean;
   nowMs: number;
@@ -54,6 +55,7 @@ export function Header({
   onSurpriseMe,
   searchQuery,
   onSearchChange,
+  onSubmitSearch,
   searchResults,
   isSearchingLive,
   nowMs,
@@ -142,10 +144,10 @@ export function Header({
     .toUpperCase();
 
   const navLinkClass = (active: boolean) =>
-    `flex h-[60px] items-center px-3 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+    `relative flex h-[60px] items-center px-2.5 xl:px-3.5 text-[13px] xl:text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 after:absolute after:inset-x-2.5 after:bottom-0 after:h-[2px] after:rounded-full after:transition-opacity after:duration-150 ${
       active
-        ? 'bg-[#141519] text-white'
-        : 'text-[#DADADA] hover:bg-[#141519] hover:text-white'
+        ? 'text-white after:bg-[#9333EA] after:opacity-100'
+        : 'text-[#DADADA] hover:text-white after:bg-[#9333EA]/60 after:opacity-0 hover:after:opacity-100'
     }`;
 
   const isCategoriesMode =
@@ -155,15 +157,29 @@ export function Header({
 
   const trimmedQuery = searchQuery.trim();
 
+  const handleSubmitSearchBar = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!trimmedQuery) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    setSearchOpen(false);
+    setCategoriesOpen(false);
+    setVaultOpen(false);
+    setAccountOpen(false);
+    setMobileMenuOpen(false);
+    onSubmitSearch(trimmedQuery);
+  };
+
   return (
     <>
       <header
         ref={headerRef}
-        className="fixed inset-x-0 top-0 z-40 h-[60px] bg-[#23252B] text-[#DADADA] shadow-md shadow-black/40"
+        className="fixed inset-x-0 top-0 z-40 h-[60px] border-b border-white/[0.07] bg-[#16171C]/95 text-[#DADADA] backdrop-blur-md shadow-lg shadow-black/40"
       >
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 lg:px-8">
           {/* Izquierda: Marca + Navegación horizontal */}
-          <div className="flex h-full min-w-0 items-center gap-1 sm:gap-2">
+          <div className="flex h-full min-w-0 items-center gap-1 lg:gap-3">
             <button
               type="button"
               onClick={() => {
@@ -171,17 +187,17 @@ export function Header({
                 handleModeSelect('inicio');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="mr-1 sm:mr-4 flex min-h-[44px] items-center gap-2 rounded px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+              className="mr-1 lg:mr-3 flex min-h-[42px] items-center gap-2 rounded-lg px-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA] shrink-0"
             >
               {CUSTOM_LOGO_URL.trim() !== '' && (
                 <img
                   src={CUSTOM_LOGO_URL}
                   alt="Logo de Tenkai Radar"
                   referrerPolicy="no-referrer"
-                  className="h-8 w-auto max-w-[110px] shrink-0 object-contain rounded-none"
+                  className="h-7 sm:h-8 w-auto max-w-[100px] shrink-0 object-contain rounded-none"
                 />
               )}
-              <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
+              <span className="font-display text-base sm:text-xl font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
                 Tenkai <span className="text-[#9333EA]">Radar</span>
               </span>
             </button>
@@ -379,29 +395,105 @@ export function Header({
             </nav>
           </div>
 
-          {/* Derecha: Lupa + Iniciar sesión / Avatar + Sorpréndeme + Sin Spoilers + Hamburguesa móvil */}
+          {/* Derecha: Lupa + Sorpréndeme (icono) + Sin Spoilers (icono) + Iniciar sesión / Cuenta a la derecha */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Buscador (Icono compacto con tooltip) */}
+            <div className="relative group">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((prev) => !prev);
+                  setCategoriesOpen(false);
+                  setVaultOpen(false);
+                  setAccountOpen(false);
+                  setMobileMenuOpen(false);
+                }}
+                aria-expanded={searchOpen}
+                aria-label="Buscar anime o manga"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                  searchOpen
+                    ? 'border-[#9333EA] bg-[#141519] text-[#A855F7]'
+                    : 'border-white/[0.08] bg-[#141519]/80 text-[#DADADA] hover:border-[#9333EA]/60 hover:text-white'
+                }`}
+              >
+                {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-nowrap"
+              >
+                {searchOpen ? 'Cerrar buscador' : 'Buscar anime o manga'}
+              </span>
+            </div>
+
+            {/* Sorpréndeme (Solo icono en botón pequeño + tooltip descriptivo al pasar el cursor) */}
+            <div className="relative group hidden sm:block">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen(false);
+                  onSurpriseMe();
+                }}
+                aria-label="Sorpréndeme: abrir un anime popular al azar"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141519]/80 text-[#DADADA] transition-colors hover:border-[#9333EA]/70 hover:bg-[#1B1D24] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+              >
+                <Dices className="h-4 w-4 text-[#A855F7]" />
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-nowrap"
+              >
+                Sorpréndeme · Anime al azar
+              </span>
+            </div>
+
+            {/* Sin Spoilers (Solo icono en botón pequeño + tooltip dinámico al pasar el cursor) */}
+            <div className="relative group hidden sm:block">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={spoilerFreeMode}
+                aria-label={
+                  spoilerFreeMode
+                    ? 'Modo Sin Spoilers activado: oculta sinopsis con spoilers'
+                    : 'Modo Sin Spoilers desactivado: muestra sinopsis completas'
+                }
+                onClick={onToggleSpoilerFree}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA] ${
+                  spoilerFreeMode
+                    ? 'border-[#9333EA]/60 bg-[#7C3AED]/15 text-white hover:border-[#9333EA]'
+                    : 'border-amber-500/50 bg-amber-500/10 text-amber-300 hover:border-amber-400'
+                }`}
+              >
+                {spoilerFreeMode ? (
+                  <EyeOff className="h-4 w-4 text-[#C084FC]" />
+                ) : (
+                  <Eye className="h-4 w-4 text-amber-400" />
+                )}
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-nowrap"
+              >
+                {spoilerFreeMode ? 'Sin Spoilers · Activado' : 'Sin Spoilers · Desactivado'}
+              </span>
+            </div>
+
+            {/* Menú hamburguesa móvil */}
             <button
               type="button"
               onClick={() => {
-                setSearchOpen((prev) => !prev);
-                setCategoriesOpen(false);
-                setVaultOpen(false);
-                setAccountOpen(false);
-                setMobileMenuOpen(false);
+                setMobileMenuOpen(true);
+                setSearchOpen(false);
               }}
-              aria-expanded={searchOpen}
-              aria-label="Buscar anime o manga"
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors ${
-                searchOpen
-                  ? 'bg-[#141519] text-[#A855F7]'
-                  : 'text-[#DADADA] hover:bg-[#141519] hover:text-white'
-              }`}
+              aria-expanded={mobileMenuOpen}
+              aria-label="Abrir menú"
+              className="inline-flex lg:hidden h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141519] text-white"
             >
-              {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              <Menu className="h-4 w-4" />
             </button>
 
-            {/* Botón Iniciar sesión / Avatar de usuario al lado de la lupa */}
+            {/* Iniciar sesión / Avatar de usuario al extremo derecho del encabezado */}
             {user ? (
               <div className="relative">
                 <button
@@ -415,9 +507,9 @@ export function Header({
                     setVaultOpen(false);
                     setSearchOpen(false);
                   }}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-md border border-[#9333EA]/60 bg-[#141519] px-2 text-xs font-semibold text-white transition-colors hover:border-[#9333EA] hover:bg-[#1b1c22]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#9333EA]/60 bg-[#141519] px-2 text-xs font-semibold text-white transition-colors hover:border-[#9333EA] hover:bg-[#1b1c22]"
                 >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#7C3AED] font-display text-xs font-extrabold text-white">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#7C3AED] font-display text-[11px] font-extrabold text-white">
                     {userInitial}
                   </span>
                   <ChevronDown
@@ -431,7 +523,7 @@ export function Header({
                   <div
                     role="menu"
                     aria-label="Opciones de cuenta"
-                    className="absolute right-0 top-[52px] z-50 w-64 rounded-xl border border-[#27272A] bg-[#141519] py-2 shadow-2xl shadow-black/85"
+                    className="absolute right-0 top-[48px] z-50 w-64 rounded-xl border border-[#27272A] bg-[#141519] py-2 shadow-2xl shadow-black/85"
                   >
                     <div className="border-b border-zinc-800 px-4 py-2.5">
                       <p className="text-[11px] font-medium text-zinc-400">Sesión iniciada</p>
@@ -494,77 +586,33 @@ export function Header({
                   setVaultOpen(false);
                   onOpenAuth('login');
                 }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#7C3AED] px-2.5 sm:px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA] whitespace-nowrap shrink-0"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#7C3AED] px-2.5 sm:px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA] whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">Iniciar sesión</span>
                 <span className="sm:hidden">Entrar</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setSearchOpen(false);
-                onSurpriseMe();
-              }}
-              title="Sorpréndeme con un anime popular al azar"
-              aria-label="Sorpréndeme con un anime al azar"
-              className="hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141519] px-2.5 text-xs font-medium text-[#DADADA] transition-colors hover:border-[#9333EA] hover:text-white whitespace-nowrap shrink-0"
-            >
-              <Dices className="h-4 w-4 text-[#A855F7]" />
-              <span className="hidden xl:inline">Sorpréndeme</span>
-            </button>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={spoilerFreeMode}
-              onClick={onToggleSpoilerFree}
-              className={`hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                spoilerFreeMode
-                  ? 'border-[#9333EA]/60 bg-[#141519] text-white'
-                  : 'border-amber-500/50 bg-[#141519] text-amber-300'
-              }`}
-            >
-              {spoilerFreeMode ? (
-                <EyeOff className="h-3.5 w-3.5 text-[#A855F7]" />
-              ) : (
-                <Eye className="h-3.5 w-3.5 text-amber-400" />
-              )}
-              <span>Sin Spoilers</span>
-            </button>
-
-            {/* Menú hamburguesa móvil */}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(true);
-                setSearchOpen(false);
-              }}
-              aria-expanded={mobileMenuOpen}
-              aria-label="Abrir menú"
-              className="inline-flex lg:hidden h-11 w-11 items-center justify-center rounded-md bg-[#141519] text-white"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
           </div>
         </div>
 
         {/* Barra de Búsqueda Desplegable Dedicada Debajo del Header */}
         {searchOpen && (
-          <div className="fixed inset-x-0 top-[60px] z-30 w-full border-b border-zinc-800 bg-[#141519] shadow-2xl shadow-black/90 animate-slide-down">
-            <div className="mx-auto max-w-[1440px] px-4 py-3 sm:px-6 lg:px-8">
-              <div className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-[#08080A] px-3 py-1.5 focus-within:border-[#9333EA]">
+          <div className="fixed inset-x-0 top-[60px] z-30 w-full border-b border-zinc-800 bg-[#141519]/98 backdrop-blur-md shadow-2xl shadow-black/90 animate-slide-down">
+            <div className="mx-auto max-w-[1440px] px-3 py-3 sm:px-6 lg:px-8">
+              <form
+                onSubmit={handleSubmitSearchBar}
+                className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-[#08080A] px-3 py-1.5 focus-within:border-[#9333EA]"
+              >
                 <Search className="h-4 w-4 shrink-0 text-zinc-400" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder="Buscar anime, tomo o género..."
-                  aria-label="Buscar anime en AniList"
-                  className="min-h-[40px] w-full bg-transparent text-base text-white placeholder:text-zinc-500 focus:outline-none"
+                  placeholder="Buscar anime, manga o palabra clave (ej. One, Solo, Naruto)..."
+                  aria-label="Buscar anime en Tenkai Radar"
+                  className="min-h-[38px] w-full bg-transparent text-sm sm:text-base text-white placeholder:text-zinc-500 focus:outline-none"
                 />
 
                 {searchQuery.length > 0 && (
@@ -574,49 +622,67 @@ export function Header({
                       onSearchChange('');
                       searchInputRef.current?.focus();
                     }}
-                    className="min-h-[36px] shrink-0 rounded-md bg-[#23252B] px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white"
+                    aria-label="Limpiar búsqueda"
+                    className="min-h-[34px] shrink-0 rounded-md bg-[#23252B] px-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 hover:text-white"
                   >
-                    Limpiar
+                    <span className="hidden sm:inline">Limpiar</span>
+                    <X className="h-3.5 w-3.5 sm:hidden" />
                   </button>
                 )}
 
                 <button
+                  type="submit"
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#7C3AED] px-3 sm:px-4 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA] whitespace-nowrap"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>Buscar</span>
+                </button>
+
+                <button
                   type="button"
-                  onClick={() => {
-                    onSearchChange('');
-                    setSearchOpen(false);
-                  }}
+                  onClick={() => setSearchOpen(false)}
                   aria-label="Cerrar barra de búsqueda"
                   className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-[#23252B] hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
-              </div>
+              </form>
 
-              {/* Resultados instantáneos en tiempo real debajo del input */}
+              {/* Sugerencias rápidas en vivo y acceso a la página completa de resultados */}
               {trimmedQuery.length > 0 && (
-                <div className="mt-3 max-h-[62vh] overflow-y-auto border-t border-zinc-800/80 pt-3">
-                  <div className="mb-2.5 flex items-center justify-between text-xs text-zinc-400">
+                <div className="mt-3 max-h-[60vh] overflow-y-auto border-t border-zinc-800/80 pt-3">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
                     <span>
-                      Resultados para <strong className="text-white">“{trimmedQuery}”</strong>
+                      Coincidencias rápidas para{' '}
+                      <strong className="text-white">«{trimmedQuery}»</strong>
                     </span>
-                    {isSearchingLive && (
-                      <span className="inline-flex items-center gap-1.5 text-[#C084FC]">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Buscando...
-                      </span>
-                    )}
+
+                    <div className="flex items-center gap-3">
+                      {isSearchingLive && (
+                        <span className="inline-flex items-center gap-1.5 text-[#C084FC]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Buscando...
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitSearchBar()}
+                        className="font-semibold text-[#C084FC] transition-colors hover:text-white whitespace-nowrap"
+                      >
+                        Ver página completa ({searchResults.length}) →
+                      </button>
+                    </div>
                   </div>
 
                   {searchResults.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-zinc-500">
+                    <p className="py-5 text-center text-sm text-zinc-500">
                       {isSearchingLive
                         ? 'Consultando catálogo en vivo...'
-                        : 'No se encontraron series con ese término.'}
+                        : 'Presiona Buscar o intenta con otra palabra clave.'}
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {searchResults.slice(0, 12).map((item) => {
+                      {searchResults.slice(0, 9).map((item) => {
                         const countdown =
                           item.status === 'RELEASING' && item.nextAiringEpisode?.airingAt
                             ? getCountdownFromAiringAt(item.nextAiringEpisode.airingAt, nowMs)
@@ -628,10 +694,9 @@ export function Header({
                             type="button"
                             onClick={() => {
                               setSearchOpen(false);
-                              onSearchChange('');
                               onSelectSearchResult(item);
                             }}
-                            className="flex min-h-[68px] items-center gap-3 rounded-xl bg-[#08080A] p-2.5 text-left transition-colors hover:bg-[#23252B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+                            className="flex min-h-[66px] items-center gap-3 rounded-xl bg-[#08080A] p-2.5 text-left transition-colors hover:bg-[#23252B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
                           >
                             <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-md bg-zinc-900">
                               <CoverImage
@@ -647,8 +712,8 @@ export function Header({
                               </p>
                               <p className="mt-0.5 text-[11px] font-medium text-[#C084FC] truncate">
                                 {item.isCurated
-                                  ? `${item.mangaBridge.volumeLabel} • ${item.mangaBridge.chapterLabel}`
-                                  : item.genres.slice(0, 2).join(' · ') || 'Anime'}
+                                  ? `${item.mangaBridge.volumeLabel} · ${item.mangaBridge.chapterLabel}`
+                                  : translateGenresToEs(item.genres).slice(0, 2).join(' · ') || 'Anime'}
                               </p>
                               <p className="mt-0.5 font-mono text-[10px] text-zinc-400 tabular-nums">
                                 {countdown

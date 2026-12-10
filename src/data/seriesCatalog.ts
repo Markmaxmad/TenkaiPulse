@@ -25,8 +25,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Acción', 'Fantasía'],
     platforms: ['Crunchyroll'],
-    trailerYoutubeId: 'byJ7pxxhaDY',
-    trailerStartSec: 26,
+    trailerYoutubeId: 'dR7DW4ykE8k',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Sung Jinwoo, antes el cazador más débil, despierta un sistema único que le permite subir de nivel sin límites frente a mazmorras mortales.',
     shortSynopsisSpoiler:
@@ -36,13 +36,25 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 111',
       format: 'Manhwa',
       totalEpisodes: 25,
+      totalChapters: '179 cap. + 21 epílogo',
+      adaptationStatus: 'En curso (T3 pendiente)',
+      editorialNote:
+        'La edición impresa comienza el arco posterior a la Temporada 2 exactamente en el Cap. 111 (Tomo 8).',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 12', readFrom: 'Cap. 46 (Tomo 4)' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 12',
+          chaptersAdapted: 'Cap. 1 – 45',
+          readFrom: 'Cap. 46 (Tomo 4)',
+        },
         {
           season: 'T2: Arise from the Shadow',
           spoilerSafeSeason: 'Temporada 2',
           episodes: 'Ep. 13 – 25',
+          chaptersAdapted: 'Cap. 46 – 110',
           readFrom: 'Cap. 111 (Tomo 8)',
+          note: 'Concluye tras la incursión de la Isla Jeju con leves ajustes de ritmo respecto al webtoon.',
+          spoilerSafeNote: 'Concluye el arco principal de la Temporada 2 exactamente antes del Tomo 8.',
         },
       ],
     },
@@ -67,8 +79,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Acción', 'Sobrenatural'],
     platforms: ['Crunchyroll', 'Netflix'],
-    trailerYoutubeId: '0XJxfbN36Uw',
-    trailerStartSec: 22,
+    trailerYoutubeId: '5_I0MuPfMb4',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Momo cree en fantasmas y Okarun en extraterrestres; una apuesta los lanza a un caos sobrenatural lleno de espíritus y ovnis.',
     shortSynopsisSpoiler:
@@ -78,9 +90,22 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 72',
       format: 'Manga',
       totalEpisodes: 24,
+      totalChapters: 'En publicación',
+      adaptationStatus: 'En curso (Tras T2)',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 12', readFrom: 'Cap. 35 (Tomo 5)' },
-        { season: 'Temporada 2', episodes: 'Ep. 13 – 24', readFrom: 'Cap. 72 (Tomo 9)' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 12',
+          chaptersAdapted: 'Cap. 1 – 33',
+          readFrom: 'Cap. 34 (Tomo 5)',
+        },
+        {
+          season: 'Temporada 2',
+          episodes: 'Ep. 13 – 24',
+          chaptersAdapted: 'Cap. 34 – 71',
+          readFrom: 'Cap. 72 (Tomo 9)',
+          note: 'Adaptación fiel; retoma desde el Cap. 72 sin necesidad de leer arcos previos.',
+        },
       ],
     },
     fillerGuide: {
@@ -104,25 +129,49 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen', 'Fantasía Oscura'],
     genres: ['Acción', 'Sobrenatural'],
     platforms: ['Crunchyroll', 'Netflix'],
-    trailerYoutubeId: '9OhV3IWUsxE',
-    trailerStartSec: 24,
+    trailerYoutubeId: 'OknvvwMcXa4',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Yuji Itadori se adentra en el mundo de la hechicería para contener maldiciones letales tras ingerir un objeto maldito de grado especial.',
     shortSynopsisSpoiler:
       'Después del Incidente de Shibuya y el sellado de Gojo, Kenjaku desata el Juego del Sacrificio por todo Japón.',
     mangaBridge: {
-      volumeLabel: 'Tomo 16',
-      chapterLabel: 'Cap. 138',
+      volumeLabel: 'Tomo 21',
+      chapterLabel: 'Cap. 182',
       format: 'Manga',
-      totalEpisodes: 47,
+      totalEpisodes: 59,
+      totalChapters: '271 capítulos (Completo)',
+      adaptationStatus: 'En curso (T3 Parte 2 anunciada)',
+      editorialNote:
+        'La película Jujutsu Kaisen 0 es una precuela canónica esencial antes o después de la Temporada 1.',
       rows: [
-        { season: 'Jujutsu Kaisen 0 (Película)', episodes: 'Precuela', readFrom: 'Tomo 0' },
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 24', readFrom: 'Cap. 64 (Tomo 8)' },
+        {
+          season: 'Jujutsu Kaisen 0 (Película)',
+          episodes: 'Precuela',
+          chaptersAdapted: 'Tomo 0 (4 cap.)',
+          readFrom: 'Tomo 1 · Cap. 1',
+        },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 24',
+          chaptersAdapted: 'Cap. 1 – 63',
+          readFrom: 'Cap. 64 (Tomo 8)',
+        },
         {
           season: 'Temporada 2 (Incidente de Shibuya)',
           spoilerSafeSeason: 'Temporada 2',
           episodes: 'Ep. 25 – 47',
+          chaptersAdapted: 'Cap. 64 – 137',
           readFrom: 'Cap. 138 (Tomo 16)',
+        },
+        {
+          season: 'Temporada 3 · Parte 1 (Juego del Sacrificio)',
+          spoilerSafeSeason: 'Temporada 3 · Parte 1',
+          episodes: 'Ep. 48 – 59',
+          chaptersAdapted: 'Cap. 138 – 181',
+          readFrom: 'Cap. 182 (Tomo 21)',
+          note: 'Cubre los primeros arcos de las colonias; el Tomo 21 abre con Cap. 181–182.',
+          spoilerSafeNote: 'El Tomo 21 continúa justo tras el cierre de la Parte 1 de la Temporada 3.',
         },
       ],
     },
@@ -147,18 +196,38 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen', 'Fantasía Oscura'],
     genres: ['Acción', 'Fantasía Oscura'],
     platforms: ['Crunchyroll'],
-    trailerYoutubeId: 'q15CRdE5Bv0',
-    trailerStartSec: 22,
+    trailerYoutubeId: 'j6NeBGBv14Q',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Denji fusiona su cuerpo con el demonio motosierra Pochita y combate amenazas infernales para la Seguridad Pública japonesa.',
     shortSynopsisSpoiler:
       'Tras sobrevivir al ataque de Katana Man, la aparición de Reze abre el arco más explosivo de la Parte 1.',
     mangaBridge: {
-      volumeLabel: 'Tomo 5',
-      chapterLabel: 'Cap. 39',
+      volumeLabel: 'Tomo 7',
+      chapterLabel: 'Cap. 53',
       format: 'Manga',
       totalEpisodes: 12,
-      rows: [{ season: 'Temporada 1', episodes: 'Ep. 1 – 12', readFrom: 'Cap. 39 (Tomo 5)' }],
+      totalChapters: 'Parte 1: 97 cap. · Parte 2 en curso',
+      adaptationStatus: 'En curso (Tras película Reze)',
+      editorialNote:
+        'Si solo viste la Temporada 1 sin la película de 2025, retoma en el Cap. 39 (Tomo 5).',
+      rows: [
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 12',
+          chaptersAdapted: 'Cap. 1 – 38',
+          readFrom: 'Cap. 39 (Tomo 5)',
+        },
+        {
+          season: 'Arco de Reze (Película 2025)',
+          spoilerSafeSeason: 'Película Secuela (2025)',
+          episodes: 'Película',
+          chaptersAdapted: 'Cap. 39 – 52',
+          readFrom: 'Cap. 53 (Tomo 7)',
+          note: 'El Tomo 7 abre directamente con el arco de los Asesinos Internacionales.',
+          spoilerSafeNote: 'El Tomo 7 abre exactamente tras los hechos de la película secuela.',
+        },
+      ],
     },
     fillerGuide: {
       canonPercentage: 100,
@@ -181,26 +250,55 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Aventura', 'Acción'],
     platforms: ['Crunchyroll', 'Netflix'],
-    trailerYoutubeId: 'S8_YwFLCh4U',
-    trailerStartSec: 25,
+    trailerYoutubeId: '9qz9U57bIOI',
+    trailerStartSec: 6,
     shortSynopsisSafe:
       'Monkey D. Luffy y los Sombrero de Paja surcan el Nuevo Mundo rumbo al tesoro legendario y a la isla final Laugh Tale.',
     shortSynopsisSpoiler:
       'En la isla del futuro Egghead, Vegapunk transmite la verdad del Siglo Vacío mientras el Gorosei interviene.',
     mangaBridge: {
-      volumeLabel: 'Tomo 107',
-      chapterLabel: 'Cap. 1086',
+      volumeLabel: 'Tomo 111+',
+      chapterLabel: 'Cap. 1126+',
       format: 'Manga',
-      totalEpisodes: 1122,
+      totalEpisodes: 1156,
+      totalChapters: 'En publicación (+1130 cap.)',
+      adaptationStatus: 'En emisión (Formato estacional 2026)',
+      editorialNote:
+        'Desde el Episodio 1156 (abril 2026), el anime pasó a formato estacional con ritmo casi 1:1 respecto al manga.',
       rows: [
-        { season: 'East Blue – Alabasta', episodes: 'Ep. 1 – 130', readFrom: 'Cap. 217 (Tomo 24)' },
-        { season: 'Skypiea – Marineford', episodes: 'Ep. 144 – 489', readFrom: 'Cap. 581 (Tomo 59)' },
-        { season: 'Nuevo Mundo – Wano', episodes: 'Ep. 517 – 1085', readFrom: 'Cap. 1058 (Tomo 105)' },
         {
-          season: 'Arco Egghead',
-          spoilerSafeSeason: 'Arco Actual',
-          episodes: 'Ep. 1086+',
-          readFrom: 'Cap. 1086 (Tomo 107)',
+          season: 'East Blue – Alabasta',
+          episodes: 'Ep. 1 – 130',
+          chaptersAdapted: 'Cap. 1 – 216',
+          readFrom: 'Cap. 217 (Tomo 24)',
+        },
+        {
+          season: 'Skypiea – Marineford y Post-Guerra',
+          spoilerSafeSeason: 'Saga Gran Ruta – Cumbre',
+          episodes: 'Ep. 144 – 516',
+          chaptersAdapted: 'Cap. 217 – 597',
+          readFrom: 'Cap. 598 (Tomo 61)',
+        },
+        {
+          season: 'Nuevo Mundo – País de Wano',
+          spoilerSafeSeason: 'Nuevo Mundo (Partes 1–3)',
+          episodes: 'Ep. 517 – 1085',
+          chaptersAdapted: 'Cap. 598 – 1057',
+          readFrom: 'Cap. 1058 (Tomo 105)',
+        },
+        {
+          season: 'Arco de Egghead',
+          spoilerSafeSeason: 'Arco 2024 – 2025',
+          episodes: 'Ep. 1086 – 1155',
+          chaptersAdapted: 'Cap. 1058 – 1125',
+          readFrom: 'Cap. 1126 (Tomo 111)',
+        },
+        {
+          season: 'Arco de Elbaph',
+          spoilerSafeSeason: 'Arco Actual (2026)',
+          episodes: 'Ep. 1156+',
+          chaptersAdapted: 'Cap. 1126+',
+          readFrom: 'En emisión (Tomo 111+)',
         },
       ],
     },
@@ -250,14 +348,35 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Acción', 'Comedia'],
     platforms: ['Netflix'],
+    trailerYoutubeId: 'UF4Fz5WKGCc',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Taro Sakamoto dejó atrás su vida como el sicario más temido para abrir una tienda de barrio, pero su pasado regresa a cazarlo.',
     mangaBridge: {
-      volumeLabel: 'Tomo 5',
-      chapterLabel: 'Cap. 38',
+      volumeLabel: 'Tomo 9',
+      chapterLabel: 'Cap. 74',
       format: 'Manga',
-      totalEpisodes: 11,
-      rows: [{ season: 'Temporada 1 · Parte 1', episodes: 'Ep. 1 – 11', readFrom: 'Cap. 38 (Tomo 5)' }],
+      totalEpisodes: 22,
+      totalChapters: 'En publicación',
+      adaptationStatus: 'Temporada 1 completa',
+      editorialNote:
+        'La primera temporada recorta algunos capítulos autoconclusivos tempranos (Cap. 2–3 y 14) sin afectar la trama principal.',
+      rows: [
+        {
+          season: 'Temporada 1 · Parte 1',
+          episodes: 'Ep. 1 – 11',
+          chaptersAdapted: 'Cap. 1 – 37',
+          readFrom: 'Cap. 38 (Tomo 5)',
+        },
+        {
+          season: 'Temporada 1 · Parte 2',
+          episodes: 'Ep. 12 – 22',
+          chaptersAdapted: 'Cap. 38 – 73',
+          readFrom: 'Cap. 74 (Tomo 9)',
+          note: 'Cierra el examen de transferencia del JCC; continúa en el Tomo 9.',
+          spoilerSafeNote: 'Cierra la segunda mitad de la temporada; el Tomo 9 retoma en el Cap. 74.',
+        },
+      ],
     },
     fillerGuide: {
       canonPercentage: 100,
@@ -280,6 +399,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Deportes', 'Shōnen'],
     genres: ['Deportes', 'Drama'],
     platforms: ['Crunchyroll'],
+    trailerYoutubeId: 'zZNHG3jP8a0',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Trescientos delanteros compiten en una instalación cerrada para forjar al atacante más egoísta y decisivo de Japón.',
     mangaBridge: {
@@ -287,13 +408,23 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 150',
       format: 'Manga',
       totalEpisodes: 38,
+      totalChapters: 'En publicación',
+      adaptationStatus: 'En curso (Tras T2)',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 24', readFrom: 'Cap. 95 (Tomo 11)' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 24',
+          chaptersAdapted: 'Cap. 1 – 94',
+          readFrom: 'Cap. 95 (Tomo 11)',
+        },
         {
           season: 'Temporada 2 (vs. Sub-20)',
           spoilerSafeSeason: 'Temporada 2',
           episodes: 'Ep. 25 – 38',
+          chaptersAdapted: 'Cap. 95 – 149',
           readFrom: 'Cap. 150 (Tomo 18)',
+          note: 'El partido termina en el Cap. 149 (final del Tomo 17); el Tomo 18 abre con la Segunda Fase.',
+          spoilerSafeNote: 'El Tomo 18 inicia exactamente la siguiente fase de la historia en el Cap. 150.',
         },
       ],
     },
@@ -321,18 +452,41 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     shortSynopsisSafe:
       'Ichigo Kurosaki empuña su Zanpakuto para proteger el mundo humano y la Sociedad de Almas ante el regreso de los Quincy.',
     mangaBridge: {
-      volumeLabel: 'Tomo 69',
-      chapterLabel: 'Cap. 628',
+      volumeLabel: 'Tomo 74',
+      chapterLabel: 'Finalizado (100%)',
       format: 'Manga',
-      totalEpisodes: 406,
+      totalEpisodes: 416,
+      totalChapters: '686 capítulos (Completo)',
+      adaptationStatus: 'Adaptación completa (100%)',
+      editorialNote:
+        'La saga Guerra Sangrienta de los Mil Años (TYBW) reordena escenas e incluye combates inéditos supervisados por Tite Kubo.',
       rows: [
-        { season: 'Serie Clásica', episodes: 'Ep. 1 – 366', readFrom: 'Cap. 480 (Tomo 55)' },
-        { season: 'TYBW · Parte 1 y 2', episodes: 'Ep. 1 – 26', readFrom: 'Cap. 609 (Tomo 67)' },
         {
-          season: 'TYBW · Parte 3 (The Conflict)',
+          season: 'Serie Clásica',
+          episodes: 'Ep. 1 – 366',
+          chaptersAdapted: 'Cap. 1 – 479',
+          readFrom: 'Cap. 480 (Tomo 55)',
+        },
+        {
+          season: 'TYBW · Parte 1 y 2',
+          episodes: 'Ep. 1 – 26',
+          chaptersAdapted: 'Cap. 480 – 609',
+          readFrom: 'Cap. 610 (Tomo 68)',
+        },
+        {
+          season: 'TYBW · Parte 3 (El Conflicto)',
           spoilerSafeSeason: 'Arco Final · Parte 3',
           episodes: 'Ep. 27 – 40',
-          readFrom: 'Cap. 628 (Tomo 69)',
+          chaptersAdapted: 'Cap. 610 – 663*',
+          readFrom: 'Cap. 664 (Tomo 73)',
+          note: '*Toma fragmentos hasta el Cap. 674 reordenados respecto al orden del manga.',
+        },
+        {
+          season: 'TYBW · Parte 4 (La Calamidad · Final)',
+          spoilerSafeSeason: 'Arco Final · Parte 4',
+          episodes: 'Ep. 41 – 50',
+          chaptersAdapted: 'Cap. 664 – 686',
+          readFrom: 'Obra completa (Tomo 74 · 100%)',
         },
       ],
     },
@@ -379,14 +533,29 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 340',
       format: 'Manga',
       totalEpisodes: 148,
+      totalChapters: 'En publicación (+400 cap.)',
+      adaptationStatus: 'Anime finalizado · Manga continúa',
+      editorialNote:
+        'El episodio 148 adapta hasta el Cap. 339. Si compras edición en tomos, el Cap. 340 cierra el Tomo 32 y el Tomo 33 arranca en el Cap. 341.',
       rows: [
-        { season: 'Examen – Ciudad Yorknew', episodes: 'Ep. 1 – 58', readFrom: 'Cap. 120 (Tomo 13)' },
-        { season: 'Greed Island – Hormigas Quimera', episodes: 'Ep. 59 – 136', readFrom: 'Cap. 319 (Tomo 30)' },
+        {
+          season: 'Examen – Ciudad Yorknew',
+          episodes: 'Ep. 1 – 58',
+          chaptersAdapted: 'Cap. 1 – 119',
+          readFrom: 'Cap. 120 (Tomo 13)',
+        },
+        {
+          season: 'Greed Island – Hormigas Quimera',
+          episodes: 'Ep. 59 – 136',
+          chaptersAdapted: 'Cap. 120 – 318',
+          readFrom: 'Cap. 319 (Tomo 30)',
+        },
         {
           season: 'Elección del Presidente',
           spoilerSafeSeason: 'Arco Final Anime',
           episodes: 'Ep. 137 – 148',
-          readFrom: 'Cap. 340 (Tomo 32)',
+          chaptersAdapted: 'Cap. 319 – 339',
+          readFrom: 'Cap. 340 (Tomo 32) / Tomo 33',
         },
       ],
     },
@@ -411,6 +580,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Deportes', 'Shōnen'],
     genres: ['Deportes', 'Drama'],
     platforms: ['Crunchyroll', 'Netflix'],
+    trailerYoutubeId: 'yeu8_V2mOPE',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Shoyo Hinata y Tobio Kageyama unen talentos opuestos para devolver a Karasuno a la élite del voleibol japonés.',
     mangaBridge: {
@@ -418,13 +589,34 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 326',
       format: 'Manga',
       totalEpisodes: 85,
+      totalChapters: '402 capítulos (Completo)',
+      adaptationStatus: 'Pendiente película final',
+      editorialNote:
+        'Las OVAs «Tierra vs. Aire» y «El Camino del Balón» cubren los capítulos 190–206 que conectan la T3 con la T4.',
       rows: [
-        { season: 'Temporadas 1 – 3', episodes: 'Ep. 1 – 60', readFrom: 'Cap. 190 (Tomo 21)' },
-        { season: 'Temporada 4: To the Top', episodes: 'Ep. 61 – 85', readFrom: 'Cap. 293 (Tomo 33)' },
+        {
+          season: 'Temporadas 1 – 3',
+          episodes: 'Ep. 1 – 60',
+          chaptersAdapted: 'Cap. 1 – 189',
+          readFrom: 'Cap. 190 (Tomo 21)',
+        },
+        {
+          season: 'OVAs: Tierra vs. Aire / Camino del Balón',
+          episodes: '2 OVAs',
+          chaptersAdapted: 'Cap. 190 – 206',
+          readFrom: 'Cap. 207 (Tomo 24)',
+        },
+        {
+          season: 'Temporada 4: To the Top',
+          episodes: 'Ep. 61 – 85',
+          chaptersAdapted: 'Cap. 207 – 292',
+          readFrom: 'Cap. 293 (Tomo 33)',
+        },
         {
           season: 'La Batalla del Basurero (Película)',
           spoilerSafeSeason: 'Película Secuela',
-          episodes: 'Completa',
+          episodes: 'Película',
+          chaptersAdapted: 'Cap. 293 – 325',
           readFrom: 'Cap. 326 (Tomo 37)',
         },
       ],
@@ -450,6 +642,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Seinen'],
     genres: ['Acción', 'Drama'],
     platforms: ['Crunchyroll', 'Netflix'],
+    trailerYoutubeId: 'w8GfwrRRbjc',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Thorfinn atraviesa la brutal era vikinga en busca de venganza hasta descubrir el verdadero sentido de la redención.',
     mangaBridge: {
@@ -457,9 +651,23 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Cap. 101',
       format: 'Manga',
       totalEpisodes: 48,
+      totalChapters: '220 capítulos (Completo)',
+      adaptationStatus: 'En curso (T3 sin confirmar)',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 24', readFrom: 'Cap. 55 (Tomo 8)' },
-        { season: 'Temporada 2', episodes: 'Ep. 25 – 48', readFrom: 'Cap. 101 (Tomo 15)' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 24',
+          chaptersAdapted: 'Cap. 1 – 54',
+          readFrom: 'Cap. 55 (Tomo 8)',
+        },
+        {
+          season: 'Temporada 2',
+          episodes: 'Ep. 25 – 48',
+          chaptersAdapted: 'Cap. 55 – 100',
+          readFrom: 'Cap. 101 (Tomo 15)',
+          note: 'Cierra la saga de la granja y da paso al viaje hacia Grecia y el mar Báltico.',
+          spoilerSafeNote: 'Cierra el segundo arco principal; el Cap. 101 inicia el siguiente viaje.',
+        },
       ],
     },
     fillerGuide: {
@@ -486,12 +694,22 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     shortSynopsisSafe:
       'Guts, un mercenario marcado por una espada colosal, une su destino al de Griffith y la Banda del Halcón.',
     mangaBridge: {
-      volumeLabel: 'Tomo 13',
-      chapterLabel: 'Cap. 87',
+      volumeLabel: 'Tomo 1',
+      chapterLabel: 'Cap. 1 (o Cap. 88)',
       format: 'Manga',
       totalEpisodes: 25,
+      totalChapters: 'En publicación (+375 cap.)',
+      adaptationStatus: 'Adaptación parcial (Edad Dorada)',
+      recommendedStart: 'Cap. 1 (Tomo 1) para leer el prólogo omitido',
+      editorialNote:
+        'El anime de 1997 omite al Caballero de la Calavera, Puck, Wyald y casi todo el arco del Espadachín Negro. Se recomienda empezar desde el Tomo 1.',
       rows: [
-        { season: 'Berserk (1997) · Edad Dorada', episodes: 'Ep. 1 – 25', readFrom: 'Cap. 1 (Tomo 1) o Cap. 87 (Tomo 13)' },
+        {
+          season: 'Berserk (1997) · Edad Dorada',
+          episodes: 'Ep. 1 – 25',
+          chaptersAdapted: 'Cap. 9 – 87 (parcial)',
+          readFrom: 'Cap. 1 (Tomo 1) · Rec. / Cap. 88 (Tomo 13)',
+        },
       ],
     },
     fillerGuide: {
@@ -515,6 +733,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Acción', 'Comedia'],
     platforms: ['Crunchyroll', 'Netflix'],
+    trailerYoutubeId: '70tdB-1Lwqc',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Shigeo "Mob" Kageyama intenta vivir una adolescencia normal mientras contiene poderes psíquicos abrumadores.',
     mangaBridge: {
@@ -522,10 +742,27 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Finalizado (100%)',
       format: 'Manga',
       totalEpisodes: 37,
+      totalChapters: '101 capítulos (Completo)',
+      adaptationStatus: 'Adaptación completa (100%)',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 12', readFrom: 'Cap. 51 (Tomo 7)' },
-        { season: 'Temporada 2', episodes: 'Ep. 13 – 25', readFrom: 'Cap. 92 (Tomo 13)' },
-        { season: 'Temporada 3 (Final)', episodes: 'Ep. 26 – 37', readFrom: 'Obra completa (Cap. 101)' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 12',
+          chaptersAdapted: 'Cap. 1 – 50',
+          readFrom: 'Cap. 51 (Tomo 7)',
+        },
+        {
+          season: 'Temporada 2',
+          episodes: 'Ep. 13 – 25',
+          chaptersAdapted: 'Cap. 51 – 91',
+          readFrom: 'Cap. 92 (Tomo 13)',
+        },
+        {
+          season: 'Temporada 3 (Final)',
+          episodes: 'Ep. 26 – 37',
+          chaptersAdapted: 'Cap. 92 – 101',
+          readFrom: 'Obra completa (Tomo 16 · 100%)',
+        },
       ],
     },
     fillerGuide: {
@@ -549,6 +786,8 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen', 'Fantasía Oscura'],
     genres: ['Acción', 'Drama'],
     platforms: ['Crunchyroll', 'Prime Video'],
+    trailerYoutubeId: 'EjtYNhWHbuE',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'La humanidad resiste tras murallas gigantescas ante la amenaza de los titanes y los secretos ocultos del mundo exterior.',
     mangaBridge: {
@@ -556,9 +795,21 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Finalizado (100%)',
       format: 'Manga',
       totalEpisodes: 94,
+      totalChapters: '139 capítulos (Completo)',
+      adaptationStatus: 'Adaptación completa (100%)',
       rows: [
-        { season: 'Temporada 1 – 3', episodes: 'Ep. 1 – 59', readFrom: 'Cap. 91 (Tomo 23)' },
-        { season: 'The Final Season (P1–P3)', episodes: 'Ep. 60 – 94', readFrom: 'Obra completa (Cap. 139)' },
+        {
+          season: 'Temporada 1 – 3',
+          episodes: 'Ep. 1 – 59',
+          chaptersAdapted: 'Cap. 1 – 90',
+          readFrom: 'Cap. 91 (Tomo 23)',
+        },
+        {
+          season: 'Temporada Final (Partes 1–3 y Especiales)',
+          episodes: 'Ep. 60 – 94',
+          chaptersAdapted: 'Cap. 91 – 139',
+          readFrom: 'Obra completa (Tomo 34 · 100%)',
+        },
       ],
     },
     fillerGuide: {
@@ -589,7 +840,17 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       chapterLabel: 'Finalizado (100%)',
       format: 'Manga',
       totalEpisodes: 74,
-      rows: [{ season: 'Serie Completa', episodes: 'Ep. 1 – 74', readFrom: 'Adaptación íntegra (Cap. 1–162)' }],
+      totalChapters: '162 capítulos (Completo)',
+      adaptationStatus: 'Adaptación completa (100%)',
+      rows: [
+        {
+          season: 'Serie Completa',
+          episodes: 'Ep. 1 – 74',
+          chaptersAdapted: 'Cap. 1 – 162',
+          readFrom: 'Adaptación íntegra (Tomo 18 · 100%)',
+          note: 'Fidelidad casi panel por panel de principio a fin sin relleno.',
+        },
+      ],
     },
     fillerGuide: {
       canonPercentage: 100,
@@ -612,16 +873,35 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Deportes', 'Shōnen'],
     genres: ['Deportes', 'Comedia'],
     platforms: ['Netflix'],
+    trailerYoutubeId: 'YT90RLBEB8M',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Hanamichi Sakuragi se une al equipo de baloncesto de Shohoku por amor y descubre un talento natural incomparable.',
     mangaBridge: {
-      volumeLabel: 'Tomo 22',
+      volumeLabel: 'Tomo 23',
       chapterLabel: 'Cap. 198',
       format: 'Manga',
       totalEpisodes: 101,
+      totalChapters: '276 capítulos (Completo)',
+      adaptationStatus: 'Serie incompleta · Seguir desde Tomo 23',
+      editorialNote:
+        'La película The First Slam Dunk adapta el partido contra Sannoh (Tomos 25–31), saltándose el duelo previo ante Toyotama (Cap. 198–222).',
       rows: [
-        { season: 'Serie Clásica', episodes: 'Ep. 1 – 101', readFrom: 'Cap. 198 (Tomo 22)' },
-        { season: 'The First Slam Dunk', episodes: 'Película', readFrom: 'Arco Sannoh (Tomos 25–31)' },
+        {
+          season: 'Serie Clásica',
+          episodes: 'Ep. 1 – 101',
+          chaptersAdapted: 'Cap. 1 – 197',
+          readFrom: 'Cap. 198 (Tomo 23)',
+          note: 'El Cap. 197 cierra el Tomo 22; el Campeonato Nacional arranca en el Tomo 23.',
+        },
+        {
+          season: 'The First Slam Dunk (Película)',
+          episodes: 'Película',
+          chaptersAdapted: 'Cap. 223 – 276',
+          readFrom: 'Final del manga (Tomo 31)',
+          note: 'Omite el partido vs. Toyotama (Tomos 23–25); léelo antes si quieres la ruta completa.',
+          spoilerSafeNote: 'Omite los Tomos 23–25 del Campeonato Nacional respecto al anime clásico.',
+        },
       ],
     },
     fillerGuide: {
@@ -645,16 +925,37 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen', 'Seinen'],
     genres: ['Acción', 'Aventura'],
     platforms: ['Netflix', 'Crunchyroll'],
+    trailerYoutubeId: 'tZRpLrZgr6w',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Generación tras generación, el linaje Joestar enfrenta fuerzas sobrenaturales con ingenio y poderes Stand.',
     mangaBridge: {
-      volumeLabel: 'Steel Ball Run',
-      chapterLabel: 'Parte 7 · Cap. 1',
+      volumeLabel: 'Steel Ball Run · Tomo 11',
+      chapterLabel: 'Parte 7 · Cap. 33',
       format: 'Manga',
-      totalEpisodes: 190,
+      totalEpisodes: 202,
+      totalChapters: '9 partes · +960 cap.',
+      adaptationStatus: 'Steel Ball Run en pausa (Regresa jun. 2027)',
       rows: [
-        { season: 'Partes 1 – 5 (Phantom – Vento)', episodes: 'Ep. 1 – 152', readFrom: 'Stone Ocean (Parte 6)' },
-        { season: 'Parte 6: Stone Ocean', episodes: 'Ep. 153 – 190', readFrom: 'Parte 7: Steel Ball Run · Cap. 1' },
+        {
+          season: 'Partes 1 – 5 (Phantom Blood – Vento Aureo)',
+          episodes: 'Ep. 1 – 152',
+          chaptersAdapted: 'Cap. 1 – 594',
+          readFrom: 'Parte 6: Stone Ocean · Cap. 1',
+        },
+        {
+          season: 'Parte 6: Stone Ocean',
+          episodes: 'Ep. 153 – 190',
+          chaptersAdapted: 'Cap. 595 – 752',
+          readFrom: 'Parte 7: Steel Ball Run · Cap. 1',
+        },
+        {
+          season: 'Parte 7: Steel Ball Run (Etapas 1–3)',
+          episodes: 'Ep. 1 – 12 (2026)',
+          chaptersAdapted: 'SBR Cap. 1 – 32',
+          readFrom: 'SBR Cap. 33 (Tomo 11)',
+          note: 'Cubre hasta diciembre de 2026; las etapas 4–6 estrenan en junio de 2027.',
+        },
       ],
     },
     fillerGuide: {
@@ -678,17 +979,46 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Seinen'],
     genres: ['Drama', 'Suspenso'],
     platforms: ['Crunchyroll'],
+    trailerYoutubeId: 'MipptzUzDss',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Kiyotaka Ayanokoji manipula desde las sombras las pruebas psicológicas de la preparatoria de élite Koudo Ikusei.',
     mangaBridge: {
-      volumeLabel: '2do Año · Vol. 1',
-      chapterLabel: 'Prólogo',
+      volumeLabel: '2do Año · Vol. 4.5',
+      chapterLabel: 'Tras T4 (Ep. 54)',
       format: 'Novela ligera',
-      totalEpisodes: 38,
+      totalEpisodes: 54,
+      totalChapters: '1er Año (14 vol.) · 2do Año (15 vol.) · 3er Año',
+      adaptationStatus: 'Temporada 4 completa (2026)',
+      editorialNote:
+        'La obra original es novela ligera, no manga. El anime condensa numerosos monólogos internos y subtramas de la clase.',
       rows: [
-        { season: 'Temporada 1', episodes: 'Ep. 1 – 12', readFrom: '1er Año Vol. 4' },
-        { season: 'Temporada 2', episodes: 'Ep. 13 – 25', readFrom: '1er Año Vol. 8' },
-        { season: 'Temporada 3', episodes: 'Ep. 26 – 38', readFrom: '2do Año Vol. 1' },
+        {
+          season: 'Temporada 1',
+          episodes: 'Ep. 1 – 12',
+          chaptersAdapted: '1er Año Vol. 1 – 3',
+          readFrom: '1er Año · Vol. 4',
+        },
+        {
+          season: 'Temporada 2',
+          episodes: 'Ep. 13 – 25',
+          chaptersAdapted: '1er Año Vol. 4 – 7.5',
+          readFrom: '1er Año · Vol. 8',
+        },
+        {
+          season: 'Temporada 3',
+          episodes: 'Ep. 26 – 38',
+          chaptersAdapted: '1er Año Vol. 8 – 11.5',
+          readFrom: '2do Año · Vol. 1',
+        },
+        {
+          season: 'Temporada 4 (2do Año · 1er Semestre)',
+          episodes: 'Ep. 39 – 54',
+          chaptersAdapted: '2do Año Vol. 1 – 4',
+          readFrom: '2do Año · Vol. 4.5 / Vol. 5',
+          note: 'Concluye el examen especial de la isla deshabitada (junio 2026).',
+          spoilerSafeNote: 'Cierra el primer bloque del 2do Año; continúa en el Vol. 4.5.',
+        },
       ],
     },
     fillerGuide: {
@@ -716,12 +1046,26 @@ export const SERIES_CATALOG: AnimeSeries[] = [
       'Naruto Uzumaki lucha por superar el rechazo de Konoha y convertirse en Hokage junto al Equipo 7.',
     mangaBridge: {
       volumeLabel: 'Tomo 72',
-      chapterLabel: 'Finalizado (Boruto)',
+      chapterLabel: 'Finalizado (100%)',
       format: 'Manga',
       totalEpisodes: 720,
+      totalChapters: '700 capítulos (Completo)',
+      adaptationStatus: 'Adaptación completa · Sigue en Boruto',
+      editorialNote:
+        'Los capítulos 239–244 (Kakashi Gaiden, Tomo 27) se adaptaron más tarde en los episodios 119–120 de Shippuden.',
       rows: [
-        { season: 'Naruto (Clásico)', episodes: 'Ep. 1 – 220', readFrom: 'Cap. 245 (Tomo 28)' },
-        { season: 'Naruto Shippuden', episodes: 'Ep. 1 – 500', readFrom: 'Cap. 700 / Boruto Cap. 1' },
+        {
+          season: 'Naruto (Clásico)',
+          episodes: 'Ep. 1 – 220',
+          chaptersAdapted: 'Cap. 1 – 238',
+          readFrom: 'Cap. 239 (Tomo 27) / Cap. 245 (Tomo 28)',
+        },
+        {
+          season: 'Naruto Shippuden',
+          episodes: 'Ep. 1 – 500',
+          chaptersAdapted: 'Cap. 245 – 700',
+          readFrom: 'Obra completa (Tomo 72) · Boruto Cap. 1',
+        },
       ],
     },
     fillerGuide: {
@@ -768,16 +1112,33 @@ export const SERIES_CATALOG: AnimeSeries[] = [
     demographics: ['Shōnen'],
     genres: ['Acción', 'Aventura'],
     platforms: ['Crunchyroll', 'Prime Video'],
+    trailerYoutubeId: 'Pu4xBOR4QKw',
+    trailerStartSec: 8,
     shortSynopsisSafe:
       'Goku y los Guerreros Z defienden la Tierra de invasores saiyajin, emperadores galácticos y amenazas cósmicas.',
     mangaBridge: {
-      volumeLabel: 'Dragon Ball Super',
-      chapterLabel: 'Cap. 42 (Tomo 9)',
+      volumeLabel: 'Tomo 42 (DB)',
+      chapterLabel: 'Finalizado · DBS Cap. 1',
       format: 'Manga',
       totalEpisodes: 291,
+      totalChapters: '519 cap. (Manga Dragon Ball)',
+      adaptationStatus: 'Adaptación completa · Sigue en DB Super',
+      editorialNote:
+        'En Japón el manga nunca se dividió en "Z": Dragon Ball Z adapta la segunda mitad del manga original (Tomos 17 al 42).',
       rows: [
-        { season: 'Saiyan – Freezer', episodes: 'Ep. 1 – 107', readFrom: 'Cap. 330 (Tomo 28)' },
-        { season: 'Androides – Majin Buu', episodes: 'Ep. 118 – 291', readFrom: 'Dragon Ball Super Cap. 1' },
+        {
+          season: 'Saga Saiyan – Freezer',
+          episodes: 'Ep. 1 – 107',
+          chaptersAdapted: 'DB Cap. 195 – 329',
+          readFrom: 'Cap. 330 (Tomo 28)',
+        },
+        {
+          season: 'Androides – Majin Buu',
+          episodes: 'Ep. 118 – 291',
+          chaptersAdapted: 'DB Cap. 330 – 519',
+          readFrom: 'Obra completa (Tomo 42) · Sigue DB Super Cap. 1',
+          note: 'Los episodios 108–117 corresponden al arco original de Garlic Jr. (relleno).',
+        },
       ],
     },
     fillerGuide: {

@@ -1,11 +1,15 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   GitBranch,
+  Info,
   Layers,
   Loader2,
   PencilLine,
@@ -17,8 +21,14 @@ import {
   Users,
 } from 'lucide-react';
 import { getTenkaiVaultUrl } from '../data/seriesCatalog';
-import { fetchFullSeriesDetails } from '../services/anilistApi';
+import {
+  fetchFullSeriesDetails,
+  translateFormatToEs,
+  translateGenresToEs,
+} from '../services/anilistApi';
 import { fetchMangaCoverWithFallback } from '../services/imageLoader';
+import { getVerifiedSpanishTrailerSync } from '../services/spanishTrailers';
+import { looksSpanish, translateTextToSpanish } from '../services/translateEs';
 import {
   getSeriesNumericKey,
   submitCommunityContribution,
@@ -107,12 +117,20 @@ export function AnimeDetailPage({
   const [relations, setRelations] = useState<AniListRelationItem[]>(series.relations || []);
   const [platforms, setPlatforms] = useState<StreamingPlatform[]>(series.platforms || []);
   const [trailerYoutubeId, setTrailerYoutubeId] = useState<string | undefined>(
-    series.trailerYoutubeId
+    () => getVerifiedSpanishTrailerSync(series)?.youtubeId || series.trailerYoutubeId
+  );
+  const [trailerIsSpanish, setTrailerIsSpanish] = useState<boolean>(() =>
+    Boolean(getVerifiedSpanishTrailerSync(series))
+  );
+  const [trailerChannelName, setTrailerChannelName] = useState<string | undefined>(
+    () => getVerifiedSpanishTrailerSync(series)?.channelName
   );
   const [trailerPlaying, setTrailerPlaying] = useState(false);
   const [trailerThumbFailed, setTrailerThumbFailed] = useState(false);
   const [technicalInfo, setTechnicalInfo] = useState<AnimeTechnicalInfo | undefined>(undefined);
   const [characters, setCharacters] = useState<AnimeCharacterCredit[]>([]);
+  const [translatedSynopsis, setTranslatedSynopsis] = useState<string | null>(null);
+  const [translatingSynopsis, setTranslatingSynopsis] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
   // Estado interactivo estilo IMDb (calificación + watchlist)
@@ -133,6 +151,16 @@ export function AnimeDetailPage({
   const [submittingContribution, setSubmittingContribution] = useState(false);
   const [contributionFeedback, setContributionFeedback] = useState<string | null>(null);
   const [contributionError, setContributionError] = useState<string | null>(null);
+  const charactersTrackRef = useRef<HTMLDivElement>(null);
+
+  const scrollCharactersTrack = (direction: 'left' | 'right') => {
+    if (!charactersTrackRef.current) return;
+    const distance = Math.max(260, charactersTrackRef.current.clientWidth * 0.72);
+    charactersTrackRef.current.scrollBy({
+      left: direction === 'left' ? -distance : distance,
+      behavior: 'smooth',
+    });
+  };
 
   const isReleasing = series.status === 'RELEASING';
   const isUpcoming = series.status === 'NOT_YET_RELEASED';
@@ -143,15 +171,20 @@ export function AnimeDetailPage({
       : null;
 
   useEffect(() => {
+    const syncSpanish = getVerifiedSpanishTrailerSync(series);
     setCoverMode('anime');
     setMangaCoverUrl(series.mangaCoverUrl);
     setRelations(series.relations || []);
     setPlatforms(series.platforms || []);
-    setTrailerYoutubeId(series.trailerYoutubeId);
+    setTrailerYoutubeId(syncSpanish?.youtubeId || series.trailerYoutubeId);
+    setTrailerIsSpanish(Boolean(syncSpanish));
+    setTrailerChannelName(syncSpanish?.channelName);
     setTrailerPlaying(false);
     setTrailerThumbFailed(false);
     setTechnicalInfo(undefined);
     setCharacters([]);
+    setTranslatedSynopsis(null);
+    setTranslatingSynopsis(false);
     setRatingOpen(false);
     setHoverRating(0);
     setImdbError(null);
@@ -174,8 +207,11 @@ export function AnimeDetailPage({
         if (details.relations.length > 0) setRelations(details.relations);
         if (details.platforms.length > 0) setPlatforms(details.platforms);
         if (details.trailerYoutubeId) setTrailerYoutubeId(details.trailerYoutubeId);
+        setTrailerIsSpanish(details.trailerIsSpanish);
+        setTrailerChannelName(details.trailerChannelName);
         if (details.technicalInfo) setTechnicalInfo(details.technicalInfo);
         if (details.characters.length > 0) setCharacters(details.characters);
+        if (details.synopsisEs) setTranslatedSynopsis(details.synopsisEs);
         const resolvedMangaCover = details.mangaCoverUrl || fallbackMangaCover;
         if (resolvedMangaCover) setMangaCoverUrl(resolvedMangaCover);
         setLoadingDetails(false);
@@ -208,10 +244,37 @@ export function AnimeDetailPage({
     (r) => r.relationType === 'ADAPTATION' && r.type === 'MANGA'
   );
 
-  const synopsis =
+  const rawSynopsis =
     spoilerFreeMode || !series.shortSynopsisSpoiler
       ? series.shortSynopsisSafe
       : series.shortSynopsisSpoiler;
+
+  useEffect(() => {
+    if (!rawSynopsis || looksSpanish(rawSynopsis)) {
+      return;
+    }
+    const controller = new AbortController();
+    setTranslatingSynopsis(true);
+    translateTextToSpanish(rawSynopsis, controller.signal)
+      .then((es) => {
+        if (!controller.signal.aborted) {
+          if (es) setTranslatedSynopsis(es);
+          setTranslatingSynopsis(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTranslatingSynopsis(false);
+      });
+    return () => controller.abort();
+  }, [rawSynopsis]);
+
+  const synopsis =
+    translatedSynopsis ||
+    (looksSpanish(rawSynopsis)
+      ? rawSynopsis
+      : translatingSynopsis
+      ? 'Traduciendo sinopsis al español...'
+      : rawSynopsis);
 
   const statusLabel = isReleasing
     ? 'EN EMISIÓN'
@@ -241,13 +304,13 @@ export function AnimeDetailPage({
   const popularityRank =
     technicalInfo?.popularityRank ?? Math.max(1, 100 - Math.round(series.hypeScore));
 
-  // Etiquetas de la fila inferior izquierda
+  // Etiquetas de la fila inferior izquierda (siempre en español)
   const heroPills = Array.from(
     new Set([
       'Japonés',
       technicalInfo?.format === 'MOVIE' ? 'Película' : 'Anime',
-      ...series.demographics,
-      ...series.genres,
+      ...translateGenresToEs(series.demographics),
+      ...translateGenresToEs(series.genres),
     ])
   );
 
@@ -371,37 +434,33 @@ export function AnimeDetailPage({
   };
 
   const trailerSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(
-    `${series.title} official trailer`
+    `${series.title} trailer oficial español Crunchyroll Netflix`
   )}`;
 
   return (
-    <article className="relative min-h-screen bg-[#08080A] pb-16 pt-[76px] sm:pt-[88px]">
+    <article className="relative min-h-screen bg-[#08080A] pb-16 pt-[60px]">
       {/* Resplandor ambiental sutil en cabecera sin saturar el texto */}
       {bannerImg && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[60px] h-[440px] overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[60px] h-[360px] overflow-hidden">
           <img
             src={bannerImg}
             alt=""
             referrerPolicy="no-referrer"
-            className="h-full w-full object-cover object-center opacity-[0.14] blur-2xl scale-110"
+            className="h-full w-full object-cover object-center opacity-[0.12] blur-2xl scale-110"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-[#08080A]/40 via-[#08080A]/80 to-[#08080A]" />
         </div>
       )}
 
-      <div className="relative z-10 mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
-        {/* 1. Hero Header IMDb: Título + Metadatos a la izquierda / 3 Métricas a la derecha */}
-        <header className="flex flex-col gap-5 pb-6 lg:flex-row lg:items-end lg:justify-between">
+      <div className="relative z-10 mx-auto max-w-6xl px-4 pt-4 pb-4">
+        {/* Fila 1: Título + Metadatos + Calificaciones en una sola franja delgada */}
+        <header className="flex flex-col gap-2.5 pb-3 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
-            <h1 className="font-display text-3xl md:text-5xl font-bold tracking-tight text-white [text-wrap:balance]">
+            <h1 className="font-display text-2xl md:text-3xl font-bold leading-tight tracking-tight text-white [text-wrap:balance]">
               {series.title}
             </h1>
 
-            {series.altTitle && series.altTitle !== series.title && (
-              <p className="mt-1 text-xs sm:text-sm text-zinc-400">{series.altTitle}</p>
-            )}
-
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-medium text-zinc-300 tabular-nums">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 tabular-nums">
               <span>{formatHeaderLabel}</span>
               <span aria-hidden="true" className="text-zinc-600">•</span>
               <span>{yearsLabel}</span>
@@ -412,38 +471,36 @@ export function AnimeDetailPage({
             </div>
           </div>
 
-          {/* Derecha: 3 Métricas horizontales estilo IMDb */}
-          <div className="flex flex-wrap items-center gap-4 sm:gap-7 shrink-0">
-            {/* 1. CALIFICACIÓN */}
+          {/* Derecha: Calificación, Tu Valoración y Popularidad compactos */}
+          <div className="flex flex-wrap items-center gap-4 sm:gap-6 shrink-0">
             <div className="flex flex-col items-start sm:items-center">
-              <span className="text-[11px] font-bold tracking-wider text-zinc-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 CALIFICACIÓN
               </span>
-              <div className="mt-1 flex min-h-[40px] items-center gap-1.5">
-                <Star className="h-5 w-5 fill-amber-400 text-amber-400 shrink-0" />
-                <span className="font-mono text-lg sm:text-xl font-bold text-white tabular-nums">
+              <div className="mt-0.5 flex h-8 items-center gap-1">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400 shrink-0" />
+                <span className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
                   {series.malScore.toFixed(1)}
                 </span>
-                <span className="text-xs text-zinc-400">/ 10</span>
+                <span className="text-[11px] text-zinc-400">/ 10</span>
               </div>
             </div>
 
-            {/* 2. TU VALORACIÓN */}
             <div className="flex flex-col items-start sm:items-center">
-              <span className="text-[11px] font-bold tracking-wider text-zinc-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 TU VALORACIÓN
               </span>
               <button
                 type="button"
                 onClick={() => setRatingOpen((prev) => !prev)}
-                className={`mt-1 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`mt-0.5 inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                   userRating !== null
                     ? 'border border-[#9333EA] bg-[#9333EA]/20 text-[#E9D5FF] hover:bg-[#9333EA]/30'
                     : 'bg-[#7C3AED] text-white hover:bg-[#9333EA]'
                 }`}
               >
                 <Star
-                  className={`h-4 w-4 shrink-0 ${
+                  className={`h-3.5 w-3.5 shrink-0 ${
                     userRating !== null ? 'fill-[#A855F7] text-[#A855F7]' : ''
                   }`}
                 />
@@ -453,14 +510,13 @@ export function AnimeDetailPage({
               </button>
             </div>
 
-            {/* 3. POPULARIDAD */}
             <div className="flex flex-col items-start sm:items-center">
-              <span className="text-[11px] font-bold tracking-wider text-zinc-400">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                 POPULARIDAD
               </span>
-              <div className="mt-1 flex min-h-[40px] items-center gap-1.5">
-                <TrendingUp className="h-5 w-5 text-emerald-400 shrink-0" />
-                <span className="font-mono text-lg sm:text-xl font-bold text-white tabular-nums">
+              <div className="mt-0.5 flex h-8 items-center gap-1">
+                <TrendingUp className="h-4 w-4 text-emerald-400 shrink-0" />
+                <span className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
                   #{popularityRank}
                 </span>
               </div>
@@ -470,15 +526,15 @@ export function AnimeDetailPage({
 
         {/* Mensajes de error IMDb o Selector de 1 a 10 estrellas */}
         {imdbError && (
-          <p className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
             {imdbError}
           </p>
         )}
 
         {ratingOpen && (
-          <div className="mb-6 rounded-xl border border-[#27272A] bg-[#141519] p-4 sm:p-5">
+          <div className="mb-3 rounded-xl border border-[#27272A] bg-[#141519] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs sm:text-sm font-semibold text-white">
+              <p className="text-xs font-semibold text-white">
                 Valora <span className="text-[#C084FC]">{series.title}</span> (1 a 10 estrellas)
               </p>
               <span className="font-mono text-xs font-bold text-amber-400 tabular-nums">
@@ -491,7 +547,7 @@ export function AnimeDetailPage({
             </div>
 
             <div
-              className="mt-3 flex flex-wrap items-center gap-1.5"
+              className="mt-2.5 flex flex-wrap items-center gap-1.5"
               onMouseLeave={() => setHoverRating(0)}
             >
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => {
@@ -504,7 +560,7 @@ export function AnimeDetailPage({
                     onMouseEnter={() => setHoverRating(num)}
                     onClick={() => handleSelectStar(num)}
                     aria-label={`Calificar con ${num} de 10 estrellas`}
-                    className={`flex h-10 w-10 items-center justify-center rounded-lg border font-mono text-xs font-bold transition-colors ${
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border font-mono text-xs font-bold transition-colors ${
                       active
                         ? 'border-[#9333EA] bg-[#7C3AED] text-white'
                         : 'border-[#27272A] bg-[#08080A] text-zinc-400 hover:border-[#9333EA] hover:text-white'
@@ -516,7 +572,7 @@ export function AnimeDetailPage({
               })}
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
               {!user ? (
                 <button
                   type="button"
@@ -547,58 +603,92 @@ export function AnimeDetailPage({
           </div>
         )}
 
-        {/* 2. Bloque Multimedia Principal (2 Columnas Únicas: ~28% Póster + ~72% Tráiler) */}
+        {/* Fila 2: Portada + botones debajo y Tráiler alineados a la misma altura y ancho que la ficha de personajes */}
         <section
           aria-label="Póster y tráiler oficial"
-          className="grid grid-cols-1 gap-4 md:grid-cols-[28fr_72fr] md:items-stretch"
+          className="relative z-10 flex flex-col gap-3.5 md:flex-row md:items-stretch md:gap-4 md:h-[385px] lg:h-[430px]"
         >
-          {/* Columna Izquierda (~28%): Póster vertical con ícono + arriba a la izquierda */}
-          <div className="relative mx-auto w-full max-w-[260px] md:max-w-none aspect-[2/3] overflow-hidden rounded-xl border border-white/10 bg-[#141519] shadow-2xl shadow-black">
-            <CoverImage
-              src={activePosterUrl}
-              alt={`${series.title} (${coverMode === 'anime' ? 'Anime' : 'Manga'})`}
-              title={series.title}
-              formatLabel={coverMode === 'anime' ? 'Anime' : series.mangaBridge.format}
-              className="h-full w-full"
-            />
+          {/* Columna Izquierda: Portada agrandada + botones Portada Anime / Tomo Manga justo debajo */}
+          <div className="mx-auto flex w-[225px] sm:w-[245px] md:mx-0 md:h-full md:w-[255px] lg:w-[272px] shrink-0 flex-col gap-2">
+            <div className="relative h-[320px] sm:h-[345px] md:h-auto md:flex-1 md:min-h-0 w-full overflow-hidden rounded-xl border border-white/10 bg-[#141519] shadow-lg shadow-black/70">
+              <CoverImage
+                src={activePosterUrl}
+                alt={`${series.title} (${coverMode === 'anime' ? 'Anime' : 'Manga'})`}
+                title={series.title}
+                formatLabel={coverMode === 'anime' ? 'Anime' : series.mangaBridge.format}
+                className="h-full w-full"
+              />
 
-            {/* Ícono + en esquina superior izquierda para añadir/quitar de Mi Lista en 1 clic */}
-            <button
-              type="button"
-              disabled={savingWatchlist}
-              onClick={handleWatchlistClick}
-              title={
-                isInWatchlist
-                  ? 'En tu Lista de Seguimiento (clic para quitar)'
-                  : 'Añadir a Mi Lista de Seguimiento'
-              }
-              aria-label={
-                isInWatchlist
-                  ? 'Quitar de Mi Lista de Seguimiento'
-                  : 'Añadir a Mi Lista de Seguimiento'
-              }
-              className={`absolute left-2.5 top-2.5 z-20 flex h-11 w-11 items-center justify-center rounded-lg border shadow-lg transition-colors disabled:opacity-60 ${
-                isInWatchlist
-                  ? 'border-[#C084FC] bg-[#9333EA] text-white hover:bg-[#7C3AED]'
-                  : 'border-white/25 bg-black/75 text-white backdrop-blur-sm hover:border-[#9333EA] hover:bg-[#7C3AED]'
-              }`}
+              {/* Botón + en esquina superior izquierda */}
+              <button
+                type="button"
+                disabled={savingWatchlist}
+                onClick={handleWatchlistClick}
+                title={
+                  isInWatchlist
+                    ? 'En tu Lista de Seguimiento (clic para quitar)'
+                    : 'Añadir a Mi Lista de Seguimiento'
+                }
+                aria-label={
+                  isInWatchlist
+                    ? 'Quitar de Mi Lista de Seguimiento'
+                    : 'Añadir a Mi Lista de Seguimiento'
+                }
+                className={`absolute left-2 top-2 z-20 flex h-10 w-10 items-center justify-center rounded-lg border shadow-lg transition-colors disabled:opacity-60 ${
+                  isInWatchlist
+                    ? 'border-[#C084FC] bg-[#9333EA] text-white hover:bg-[#7C3AED]'
+                    : 'border-white/25 bg-black/75 text-white backdrop-blur-sm hover:border-[#9333EA] hover:bg-[#7C3AED]'
+                }`}
+              >
+                {savingWatchlist ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isInWatchlist ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Alternar portada entre Anime y Tomo del Manga"
+              className="grid w-full shrink-0 grid-cols-2 gap-1 rounded-xl border border-[#27272A] bg-[#141519] p-1"
             >
-              {savingWatchlist ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : isInWatchlist ? (
-                <Check className="h-5 w-5" />
-              ) : (
-                <Plus className="h-5 w-5" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => setCoverMode('anime')}
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  coverMode === 'anime'
+                    ? 'bg-[#7C3AED] text-white shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#23252B]/60 hover:text-white'
+                }`}
+              >
+                <Tv className="h-3.5 w-3.5 shrink-0" />
+                <span>Portada Anime</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCoverMode('manga')}
+                disabled={loadingDetails && !mangaCoverUrl}
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                  coverMode === 'manga'
+                    ? 'bg-[#9333EA] text-white shadow-sm'
+                    : 'text-zinc-400 hover:bg-[#23252B]/60 hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0" />
+                <span>{loadingDetails && !mangaCoverUrl ? 'Cargando...' : 'Tomo Manga'}</span>
+              </button>
+            </div>
           </div>
 
-          {/* Columna Derecha (~72%): Reproductor del tráiler oficial (sin cajas de Videos ni Fotos) */}
-          <div className="relative aspect-video md:aspect-auto md:h-full md:min-h-[360px] w-full overflow-hidden rounded-xl border border-[#27272A] bg-[#141519] shadow-2xl shadow-black">
+          {/* Columna Derecha (Tráiler): agrandado y alineado a la altura total de Portada + botones */}
+          <div className="relative h-[240px] sm:h-[310px] md:h-full flex-1 min-w-0 overflow-hidden rounded-xl border border-[#27272A] bg-[#141519] shadow-lg shadow-black/70">
             {trailerPlaying && validTrailerId ? (
               <iframe
-                src={`https://www.youtube-nocookie.com/embed/${validTrailerId}?autoplay=1&rel=0`}
-                title={`Tráiler oficial de ${series.title}`}
+                src={`https://www.youtube-nocookie.com/embed/${validTrailerId}?autoplay=1&rel=0&hl=es&cc_lang_pref=es&cc_load_policy=1`}
+                title={`Tráiler oficial en español de ${series.title}`}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
                 className="h-full w-full border-0"
@@ -613,7 +703,7 @@ export function AnimeDetailPage({
                     onError={() => {
                       if (!trailerThumbFailed) setTrailerThumbFailed(true);
                     }}
-                    className="h-full w-full object-cover object-center"
+                    className="h-full w-full object-cover object-center transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
                   />
                 ) : (
                   <div className="h-full w-full bg-gradient-to-br from-[#1b122b] via-[#141519] to-[#08080A]" />
@@ -621,54 +711,107 @@ export function AnimeDetailPage({
 
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/20"
                 />
 
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-                  {validTrailerId ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+                  {validTrailerId && trailerIsSpanish ? (
                     <button
                       type="button"
                       onClick={() => setTrailerPlaying(true)}
-                      className="group inline-flex min-h-[52px] items-center gap-3 rounded-full border border-white/25 bg-black/70 px-6 py-3 text-sm sm:text-base font-bold text-white backdrop-blur-md shadow-2xl transition-all hover:scale-[1.03] hover:border-[#9333EA] hover:bg-[#7C3AED]"
+                      className="group inline-flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-full border border-white/25 bg-black/75 pl-2.5 pr-5 py-2 text-xs sm:text-sm font-bold text-white backdrop-blur-md shadow-xl transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.04] hover:border-[#C084FC] hover:bg-[#7C3AED] hover:shadow-[0_0_28px_rgba(124,58,237,0.45)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC] focus-visible:ring-offset-2 focus-visible:ring-offset-black"
                     >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#7C3AED] text-white transition-colors group-hover:bg-white group-hover:text-[#7C3AED]">
-                        <Play className="h-4 w-4 fill-current translate-x-[1px]" />
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#7C3AED] text-white transition-all duration-200 group-hover:scale-110 group-hover:bg-white group-hover:text-[#7C3AED]">
+                        <Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />
                       </span>
-                      <span>▶ Reproducir tráiler</span>
+                      <span>Reproducir tráiler</span>
                     </button>
                   ) : (
+                    <>
+                      <a
+                        href={trailerSearchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group inline-flex min-h-[46px] items-center gap-2.5 rounded-full border border-white/25 bg-black/80 pl-2.5 pr-4 py-2 text-xs sm:text-sm font-bold text-white backdrop-blur-md shadow-xl transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.03] hover:border-[#C084FC] hover:bg-[#7C3AED] hover:shadow-[0_0_24px_rgba(124,58,237,0.4)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C084FC]"
+                      >
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#7C3AED] text-white transition-colors group-hover:bg-white group-hover:text-[#7C3AED]">
+                          <Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />
+                        </span>
+                        <span>Buscar tráiler en español</span>
+                        <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                      </a>
+
+                      {validTrailerId && (
+                        <button
+                          type="button"
+                          onClick={() => setTrailerPlaying(true)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md transition-colors hover:border-white/40 hover:text-white"
+                        >
+                          <span>
+                            Ver avance original{trailerChannelName ? ` (${trailerChannelName})` : ''}
+                          </span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {validTrailerId && trailerIsSpanish && (
+                  <>
+                    {trailerChannelName && (
+                      <span className="pointer-events-none absolute left-2.5 top-2.5 z-10 inline-flex items-center rounded-md border border-white/15 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 backdrop-blur-md">
+                        {trailerChannelName}
+                      </span>
+                    )}
                     <a
                       href={trailerSearchUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[48px] items-center gap-2.5 rounded-full border border-white/20 bg-black/75 px-6 py-3 text-xs sm:text-sm font-bold text-white backdrop-blur-md transition-colors hover:border-[#9333EA] hover:bg-[#7C3AED]"
+                      className="absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur-md transition-colors hover:border-[#9333EA] hover:text-white"
                     >
-                      <Play className="h-4 w-4 fill-current" />
-                      <span>▶ Buscar tráiler oficial</span>
-                      <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                      <span>Más tráilers en español</span>
+                      <ExternalLink className="h-3 w-3 opacity-80" />
                     </a>
-                  )}
-                </div>
+                  </>
+                )}
               </>
             )}
           </div>
         </section>
 
-        {/* 3. Fila Inferior del Hero: Géneros + Sinopsis (Izquierda) | TRANSMISIÓN + Temporadas (Derecha) */}
-        <section className="mt-6 grid grid-cols-1 gap-6 border-b border-white/[0.08] pb-8 lg:grid-cols-[1.55fr_1fr] lg:items-start">
-          {/* Izquierda: Etiquetas de género/idioma + Estado + Sinopsis + Selector Anime/Tomo */}
-          <div className="min-w-0 space-y-4">
-            <div className="flex flex-wrap gap-2">
+        {/* Fila 3: Géneros y Transmisión por encima de cualquier sombra */}
+        <section
+          aria-label="Géneros y transmisión oficial"
+          className="relative z-20 mt-4 flex flex-col gap-2 border-b border-white/[0.08] bg-[#08080A]/90 pt-1 pb-3.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4"
+        >
+          <div className="flex min-w-0 items-start gap-2 lg:flex-1 lg:items-center">
+            <span className="flex h-6 w-[76px] shrink-0 items-center text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-zinc-400 whitespace-nowrap lg:w-auto">
+              GÉNEROS
+            </span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-1.5 lg:flex-nowrap lg:overflow-x-auto lg:scrollbar-none">
               {heroPills.map((tag) => (
                 <span
                   key={tag}
-                  className="rounded-full border border-white/15 bg-[#141519] px-3.5 py-1.5 text-xs font-medium text-zinc-200"
+                  className="inline-flex h-6 shrink-0 items-center rounded-full border border-white/15 bg-[#141519] px-2 text-[10px] sm:text-[11px] font-medium leading-none text-zinc-200 whitespace-nowrap"
                 >
                   {tag}
                 </span>
               ))}
             </div>
+          </div>
 
+          <PlatformBadges
+            platforms={platforms}
+            loading={loadingDetails}
+            titleLabel="TRANSMISIÓN"
+            seasonsSummary={seasonsSummary}
+            variant="inline"
+          />
+        </section>
+
+        {/* Sinopsis y estado en tiempo real */}
+        <section className="relative z-20 mt-5 border-b border-white/[0.06] pb-6">
+          <div className="min-w-0 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm font-semibold">
               <span
                 className={
@@ -690,61 +833,23 @@ export function AnimeDetailPage({
                   </span>
                 </>
               )}
+
+              {series.altTitle && series.altTitle !== series.title && (
+                <>
+                  <span className="text-zinc-600" aria-hidden="true">•</span>
+                  <span className="font-normal text-zinc-400">{series.altTitle}</span>
+                </>
+              )}
             </div>
 
-            <p className="max-w-3xl text-sm sm:text-base leading-relaxed text-zinc-300">
+            <p className="max-w-4xl text-sm leading-relaxed text-zinc-300">
               {synopsis}
             </p>
-
-            {/* Controles rápidos: Alternar portada Anime / Tomo Manga */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <div
-                role="group"
-                aria-label="Alternar portada entre Anime y Tomo del Manga"
-                className="inline-flex rounded-xl border border-[#27272A] bg-[#141519] p-1"
-              >
-                <button
-                  type="button"
-                  onClick={() => setCoverMode('anime')}
-                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    coverMode === 'anime'
-                      ? 'bg-[#7C3AED] text-white'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Tv className="h-3.5 w-3.5 shrink-0" />
-                  <span>Portada Anime</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCoverMode('manga')}
-                  disabled={loadingDetails && !mangaCoverUrl}
-                  className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    coverMode === 'manga'
-                      ? 'bg-[#9333EA] text-white'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5 shrink-0" />
-                  <span>{loadingDetails && !mangaCoverUrl ? 'Cargando...' : 'Tomo Manga'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Derecha: TRANSMISIÓN (insignias estáticas sin enlaces + temporadas disponibles abajo) */}
-          <div className="min-w-0">
-            <PlatformBadges
-              platforms={platforms}
-              loading={loadingDetails}
-              titleLabel="TRANSMISIÓN"
-              seasonsSummary={seasonsSummary}
-            />
           </div>
         </section>
 
         {/* Secciones Inferiores Integradas */}
-        <div className="mt-10 space-y-12">
+        <div className="mt-8 space-y-12">
           {/* Ficha Técnica y Personajes Principales (estilo IMDb) */}
           <section aria-labelledby="section-technical-cast" className="space-y-5">
             <div className="flex items-center justify-between gap-2">
@@ -794,33 +899,63 @@ export function AnimeDetailPage({
             </div>
 
             {characters.length > 0 && (
-              <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none">
-                {characters.map((char) => (
-                  <div
-                    key={char.id}
-                    className="flex w-[225px] sm:w-[245px] shrink-0 snap-start items-center gap-3 rounded-xl border border-[#27272A] bg-[#141519] p-3"
-                  >
-                    <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
-                      <CoverImage
-                        src={char.imageUrl}
-                        alt={char.name}
-                        title={char.name}
-                        className="h-full w-full"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
-                        {ROLE_LABEL_ES[char.role] || 'Reparto'}
-                      </span>
-                      <p className="mt-0.5 font-display text-xs sm:text-sm font-bold text-white line-clamp-1">
-                        {char.name}
-                      </p>
-                      <p className="mt-1 text-[11px] text-zinc-400 truncate">
-                        Voz: <span className="text-zinc-200">{char.voiceActorName || 'Japonés'}</span>
-                      </p>
-                    </div>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-zinc-200">
+                    Personajes Principales
+                  </h3>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => scrollCharactersTrack('left')}
+                      aria-label="Desplazar personajes a la izquierda"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#121216] text-zinc-400 transition-colors hover:border-[#9333EA]/50 hover:bg-[#8B5CF6]/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollCharactersTrack('right')}
+                      aria-label="Desplazar personajes a la derecha"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#121216] text-zinc-400 transition-colors hover:border-[#9333EA]/50 hover:bg-[#8B5CF6]/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
                   </div>
-                ))}
+                </div>
+
+                <div
+                  ref={charactersTrackRef}
+                  className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none"
+                >
+                  {characters.map((char) => (
+                    <div
+                      key={char.id}
+                      className="flex w-[225px] sm:w-[245px] shrink-0 snap-start items-center gap-3 rounded-xl border border-[#27272A] bg-[#141519] p-3"
+                    >
+                      <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                        <CoverImage
+                          src={char.imageUrl}
+                          alt={char.name}
+                          title={char.name}
+                          className="h-full w-full"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
+                          {ROLE_LABEL_ES[char.role] || 'Reparto'}
+                        </span>
+                        <p className="mt-0.5 font-display text-xs sm:text-sm font-bold text-white line-clamp-1">
+                          {char.name}
+                        </p>
+                        <p className="mt-1 text-[11px] text-zinc-400 truncate">
+                          Voz: <span className="text-zinc-200">{char.voiceActorName || 'Japonés'}</span>
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </section>
@@ -836,70 +971,209 @@ export function AnimeDetailPage({
                   Puente Anime → Manga
                 </h2>
                 <p className="mt-1 text-xs sm:text-sm text-zinc-400">
-                  Continuar leyendo en{' '}
-                  <span className="font-mono font-semibold text-[#C084FC]">
-                    {series.isCurated
-                      ? `${series.mangaBridge.volumeLabel} · ${series.mangaBridge.chapterLabel}`
-                      : mangaAdaptation
-                      ? mangaAdaptation.title
-                      : series.mangaBridge.volumeLabel}
-                  </span>
+                  Mapeo exacto entre el anime y la obra original para retomar la lectura sin saltos ni repeticiones.
+                </p>
+              </div>
+              <span className="font-mono text-xs font-medium text-zinc-400">
+                Fuente:{' '}
+                <span className="text-zinc-200">
+                  {series.isCurated
+                    ? series.mangaBridge.format
+                    : mangaAdaptation
+                    ? translateFormatToEs(mangaAdaptation.format)
+                    : 'Manga'}
+                </span>
+              </span>
+            </div>
+
+            {/* Tarjetas resumen del punto de lectura */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-[#9333EA]/35 bg-[#15121E] p-4">
+                <p className="text-[11px] font-medium text-zinc-400">Continuar leyendo en</p>
+                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white">
+                  {series.isCurated
+                    ? series.mangaBridge.volumeLabel
+                    : mangaAdaptation
+                    ? translateFormatToEs(mangaAdaptation.format)
+                    : series.mangaBridge.volumeLabel}
+                </p>
+                <p className="mt-0.5 font-mono text-xs font-semibold text-[#C084FC] tabular-nums">
+                  {series.isCurated
+                    ? series.mangaBridge.chapterLabel
+                    : mangaAdaptation
+                    ? mangaAdaptation.title
+                    : 'Obra original'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
+                <p className="text-[11px] font-medium text-zinc-400">Obra original</p>
+                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white truncate">
+                  {mangaAdaptation?.title || series.title}
+                </p>
+                <p className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums truncate">
+                  {series.isCurated
+                    ? series.mangaBridge.totalChapters || series.mangaBridge.format
+                    : mangaAdaptation
+                    ? translateFormatToEs(mangaAdaptation.format)
+                    : 'Sin ficha vinculada'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
+                <p className="text-[11px] font-medium text-zinc-400">Cobertura del anime</p>
+                <p className="mt-1 font-display text-base sm:text-lg font-bold text-white truncate">
+                  {series.isCurated
+                    ? series.mangaBridge.adaptationStatus ||
+                      (series.status === 'RELEASING' ? 'En emisión' : 'Adaptación parcial')
+                    : series.status === 'RELEASING'
+                    ? 'En emisión'
+                    : 'Serie finalizada'}
+                </p>
+                <p className="mt-0.5 font-mono text-xs text-zinc-400 tabular-nums">
+                  {series.mangaBridge.totalEpisodes
+                    ? `${series.mangaBridge.totalEpisodes} episodios registrados`
+                    : 'Episodios en curso'}
                 </p>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-white/[0.06] bg-[#121216]">
-              <table className="w-full min-w-[460px] text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-white/[0.08] text-zinc-400">
-                    <th className="px-4 py-3.5 font-medium">Temporada / Arco</th>
-                    <th className="px-4 py-3.5 font-medium">Episodios</th>
-                    <th className="px-4 py-3.5 font-medium text-right">Continuar en (Tomo y Cap.)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.05]">
-                  {series.isCurated ? (
-                    series.mangaBridge.rows.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-white/[0.02]">
-                        <td className="px-4 py-3.5 font-medium text-white">
-                          {spoilerFreeMode && row.spoilerSafeSeason
-                            ? row.spoilerSafeSeason
-                            : row.season}
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-zinc-300 tabular-nums">
-                          {row.episodes}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-mono font-semibold text-[#C084FC] tabular-nums">
-                          {row.readFrom}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td className="px-4 py-4 font-medium text-white">
-                        {mangaAdaptation ? mangaAdaptation.title : series.title}
-                      </td>
-                      <td className="px-4 py-4 font-mono text-zinc-300 tabular-nums">
-                        {series.mangaBridge.totalEpisodes
-                          ? `Ep. 1 – ${series.mangaBridge.totalEpisodes}`
-                          : 'En emisión'}
-                      </td>
-                      <td className="px-4 py-4 text-right font-mono font-semibold text-[#C084FC] tabular-nums">
-                        {mangaAdaptation ? mangaAdaptation.format : 'Manga'}
-                      </td>
-                    </tr>
+            {/* Desglose por temporada / arco */}
+            {series.isCurated ? (
+              <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#121216]">
+                <div className="hidden md:grid md:grid-cols-[minmax(0,1.65fr)_130px_145px_minmax(0,1.4fr)] gap-4 border-b border-white/[0.08] bg-[#0D0D11] px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <span>Temporada / Arco</span>
+                  <span>Episodios</span>
+                  <span>Capítulos adaptados</span>
+                  <span className="text-right">Continuar en</span>
+                </div>
+
+                <div className="divide-y divide-white/[0.06]">
+                  {series.mangaBridge.rows.map((row, idx) => {
+                    const seasonTitle =
+                      spoilerFreeMode && row.spoilerSafeSeason
+                        ? row.spoilerSafeSeason
+                        : row.season;
+                    const rowNote =
+                      spoilerFreeMode && row.spoilerSafeNote ? row.spoilerSafeNote : row.note;
+                    const isLatestRow = idx === series.mangaBridge.rows.length - 1;
+
+                    return (
+                      <div
+                        key={`${row.season}-${idx}`}
+                        className={`px-4 py-4 sm:px-5 transition-colors hover:bg-white/[0.02] ${
+                          isLatestRow ? 'bg-[#9333EA]/[0.04]' : ''
+                        }`}
+                      >
+                        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[minmax(0,1.65fr)_130px_145px_minmax(0,1.4fr)] md:items-center md:gap-4">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <span className="mt-0.5 font-mono text-xs font-semibold text-zinc-500 tabular-nums shrink-0">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-display text-sm sm:text-[15px] font-semibold text-white">
+                                {seasonTitle}
+                              </p>
+                              {rowNote && (
+                                <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
+                                  {rowNote}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between pl-7 md:block md:pl-0">
+                            <span className="text-[11px] text-zinc-500 md:hidden">Episodios</span>
+                            <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
+                              {row.episodes}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between pl-7 md:block md:pl-0">
+                            <span className="text-[11px] text-zinc-500 md:hidden">
+                              Capítulos adaptados
+                            </span>
+                            <span className="font-mono text-xs sm:text-sm text-zinc-300 tabular-nums">
+                              {row.chaptersAdapted || '—'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between pl-7 md:justify-end md:pl-0">
+                            <span className="text-[11px] text-zinc-500 md:hidden">Continuar en</span>
+                            <span className="inline-flex items-center gap-1.5 font-mono text-xs sm:text-sm font-semibold text-[#C084FC] tabular-nums md:text-right">
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                              <span>{row.readFrom}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(series.mangaBridge.editorialNote || series.mangaBridge.recommendedStart) && (
+                  <div className="flex items-start gap-2.5 border-t border-white/[0.08] bg-[#0D0D11]/90 px-4 py-3.5 sm:px-5 text-xs text-zinc-300 leading-relaxed">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#C084FC]" />
+                    <div className="space-y-1">
+                      {series.mangaBridge.recommendedStart && (
+                        <p>
+                          <span className="font-semibold text-white">Inicio recomendado:</span>{' '}
+                          {series.mangaBridge.recommendedStart}
+                        </p>
+                      )}
+                      {series.mangaBridge.editorialNote && (
+                        <p className="text-zinc-400">{series.mangaBridge.editorialNote}</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#121216] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="flex items-center gap-4 min-w-0">
+                  {(mangaAdaptation?.coverUrl || series.mangaCoverUrl) && (
+                    <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
+                      <CoverImage
+                        src={mangaAdaptation?.coverUrl || series.mangaCoverUrl}
+                        alt={mangaAdaptation?.title || series.title}
+                        title={mangaAdaptation?.title || series.title}
+                        className="h-full w-full"
+                      />
+                    </div>
                   )}
-                </tbody>
-              </table>
-            </div>
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                      {mangaAdaptation ? mangaAdaptation.title : series.title}
+                    </p>
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Esta obra aún no cuenta con mapeo capítulo a capítulo verificado en el catálogo curado. Puedes consultar sus tomos en Tenkai Vault o aportar el punto exacto abajo.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums sm:text-right">
+                  <p>
+                    {series.mangaBridge.totalEpisodes
+                      ? `Ep. 1 – ${series.mangaBridge.totalEpisodes}`
+                      : 'En emisión'}
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[#C084FC]">
+                    {mangaAdaptation ? translateFormatToEs(mangaAdaptation.format) : 'Manga'}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Único embudo de conversión hacia Tenkai Vault */}
-            <div className="pt-1">
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-zinc-400">
+                Consulta tomos y volúmenes disponibles de esta obra en Tenkai Vault.
+              </p>
               <a
                 href={getTenkaiVaultUrl(mangaAdaptation?.title || series.title)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
+                className="inline-flex min-h-[46px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-xl bg-[#7C3AED] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
               >
                 <BookOpen className="h-4 w-4 shrink-0" />
                 <span>
@@ -1007,7 +1281,7 @@ export function AnimeDetailPage({
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
-                        {RELATION_LABEL_ES[rel.relationType]} · {rel.format}
+                        {RELATION_LABEL_ES[rel.relationType]} · {translateFormatToEs(rel.format)}
                       </span>
                       <p className="mt-1 text-xs sm:text-sm font-semibold text-white group-hover:text-[#C084FC] line-clamp-2">
                         {rel.title}

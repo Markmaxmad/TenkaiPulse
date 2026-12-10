@@ -2,6 +2,7 @@ export type SeriesStatus = 'RELEASING' | 'FINISHED' | 'NOT_YET_RELEASED';
 
 export type NavFilterMode =
   | 'inicio'
+  | 'buscar'
   | 'novedades'
   | 'popular'
   | 'en-emision'
@@ -38,8 +39,11 @@ export interface AniListRelationItem {
 export interface SeasonMappingRow {
   season: string;
   episodes: string;
+  chaptersAdapted?: string;
   readFrom: string;
   spoilerSafeSeason?: string;
+  note?: string;
+  spoilerSafeNote?: string;
 }
 
 export interface MangaBridge {
@@ -47,6 +51,10 @@ export interface MangaBridge {
   chapterLabel: string;
   format: 'Manga' | 'Novela ligera' | 'Manhwa';
   totalEpisodes: number | null;
+  totalChapters?: string;
+  adaptationStatus?: string;
+  recommendedStart?: string;
+  editorialNote?: string;
   rows: SeasonMappingRow[];
 }
 
@@ -92,6 +100,7 @@ export interface AnimeSeries {
   mangaMalId?: number;
   title: string;
   altTitle?: string;
+  searchKeywords?: string[];
   status: SeriesStatus;
   nextAiringEpisode?: NextAiringInfo | null;
   hypeScore: number;

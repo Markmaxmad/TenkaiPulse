@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Calendar, CheckCircle2, Clock, Loader2 } from 'lucide-react';
 import { AiringScheduleEntry, AnimeSeries } from '../types/series';
+import { translateGenresToEs } from '../services/anilistApi';
 import { formatLocalTimeOnly, getCountdownFromAiringAt } from '../utils/countdown';
 import { CoverImage } from './CoverImage';
 
@@ -174,7 +175,7 @@ export function WeeklyCalendarView({
                   </h3>
 
                   <p className="mt-0.5 text-xs text-zinc-400 truncate">
-                    {entry.series.genres.slice(0, 2).join(' · ') || 'Anime en emisión'}
+                    {translateGenresToEs(entry.series.genres).slice(0, 2).join(' · ') || 'Anime en emisión'}
                   </p>
                 </div>
               </button>

@@ -8,9 +8,22 @@ import {
   StreamingPlatform,
   ThemeFilter,
 } from '../types/series';
+import {
+  cleanAniListDescription,
+  translateTextToSpanish,
+  trimAtSentenceBoundary,
+} from './translateEs';
+import {
+  getVerifiedSpanishTrailerSync,
+  resolveSpanishTrailer,
+} from './spanishTrailers';
+import {
+  expandSearchTermsForApi,
+  rankAndFilterSearchResults,
+} from '../utils/searchMatch';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
-const ANILIST_CACHE_KEY = 'tenkai_radar_anilist_cache_v7';
+const ANILIST_CACHE_KEY = 'tenkai_radar_anilist_cache_v10';
 const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutos para mantener emisiones al día y carga rápida
 
 export const CRUNCHYROLL_CATEGORIES: ThemeFilter[] = [
@@ -28,7 +41,7 @@ export const CRUNCHYROLL_CATEGORIES: ThemeFilter[] = [
   { id: 'slice-of-life', labelEs: 'Recuentos de la Vida', anilistGenre: 'Slice of Life' },
   { id: 'sports', labelEs: 'Deportes', anilistGenre: 'Sports' },
   { id: 'supernatural', labelEs: 'Sobrenatural', anilistGenre: 'Supernatural' },
-  { id: 'thriller', labelEs: 'Thriller', anilistGenre: 'Thriller' },
+  { id: 'thriller', labelEs: 'Suspenso', anilistGenre: 'Thriller' },
   { id: 'villains', labelEs: 'Villanos', anilistTag: 'Villainess' },
 ];
 
@@ -37,6 +50,7 @@ const GENRE_ES_MAP: Record<string, string> = {
   Adventure: 'Aventura',
   Comedy: 'Comedia',
   Drama: 'Drama',
+  Ecchi: 'Ecchi',
   Fantasy: 'Fantasía',
   Horror: 'Terror',
   MahouShoujo: 'Chicas Mágicas',
@@ -50,11 +64,39 @@ const GENRE_ES_MAP: Record<string, string> = {
   'Slice of Life': 'Recuentos de la Vida',
   Sports: 'Deportes',
   Supernatural: 'Sobrenatural',
-  Thriller: 'Thriller',
+  Thriller: 'Suspenso',
+  TV: 'Serie TV',
+  MOVIE: 'Película',
+  OVA: 'OVA',
+  ONA: 'ONA',
+  SPECIAL: 'Especial',
+  TV_SHORT: 'Corto TV',
+  ANIME: 'Anime',
+  MANGA: 'Manga',
+  NOVEL: 'Novela ligera',
+  ONE_SHOT: 'Capítulo único',
 };
 
 export function translateGenresToEs(genres: string[]): string[] {
   return genres.map((g) => GENRE_ES_MAP[g] || g);
+}
+
+const RELATION_FORMAT_ES: Record<string, string> = {
+  TV: 'Serie TV',
+  MOVIE: 'Película',
+  OVA: 'OVA',
+  ONA: 'ONA',
+  SPECIAL: 'Especial',
+  TV_SHORT: 'Corto TV',
+  MANGA: 'Manga',
+  NOVEL: 'Novela ligera',
+  ONE_SHOT: 'Capítulo único',
+  ANIME: 'Anime',
+};
+
+export function translateFormatToEs(format?: string | null): string {
+  if (!format) return 'Anime';
+  return RELATION_FORMAT_ES[format] || format;
 }
 
 interface RawAniListMedia {
@@ -63,7 +105,9 @@ interface RawAniListMedia {
   title?: {
     romaji?: string | null;
     english?: string | null;
+    native?: string | null;
   };
+  synonyms?: string[] | null;
   status?: SeriesStatus | null;
   format?: string | null;
   duration?: number | null;
@@ -154,7 +198,9 @@ const MEDIA_FRAGMENT = `
   title {
     romaji
     english
+    native
   }
+  synonyms
   status
   episodes
   averageScore
@@ -201,7 +247,7 @@ const MEDIA_WITH_RELATIONS_FRAGMENT = `
       name
     }
   }
-  characters(sort: [ROLE, RELEVANCE, ID], perPage: 6) {
+  characters(sort: [ROLE, RELEVANCE, ID], perPage: 16) {
     edges {
       role
       node {
@@ -248,11 +294,7 @@ const MEDIA_WITH_RELATIONS_FRAGMENT = `
 `;
 
 function stripHtmlTags(text?: string | null): string {
-  if (!text) return '';
-  return text
-    .replace(/<[^>]+>/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanAniListDescription(text);
 }
 
 function readCache<T>(key: string): T | null {
@@ -331,7 +373,7 @@ function mapRelations(media: RawAniListMedia): AniListRelationItem[] {
         malId: node.idMal ?? undefined,
         title: node.title?.english || node.title?.romaji || 'Título relacionado',
         relationType: (e.relationType || 'OTHER') as AniListRelationItem['relationType'],
-        format: node.format || node.type || 'ANIME',
+        format: translateFormatToEs(node.format || node.type || 'ANIME'),
         status: node.status || 'FINISHED',
         coverUrl: node.coverImage?.extraLarge || node.coverImage?.large || undefined,
         type: node.type || 'ANIME',
@@ -346,13 +388,45 @@ export function mapAniListToSeries(media: RawAniListMedia): AnimeSeries {
   const status: SeriesStatus = media.status || 'FINISHED';
   const score100 = media.averageScore || 75;
   const malScore = Number((score100 / 10).toFixed(2));
-  const trailerYoutubeId =
+  const aniListTrailerId =
     media.trailer?.site === 'youtube' && media.trailer.id ? media.trailer.id : undefined;
 
   const relations = mapRelations(media);
   const mangaAdapt = relations.find((r) => r.relationType === 'ADAPTATION' && r.type === 'MANGA');
 
-  const synopsis = stripHtmlTags(media.description).slice(0, 180) || 'Información sincronizada en tiempo real desde AniList.';
+  const cleanedDescription = stripHtmlTags(media.description);
+  const synopsis =
+    trimAtSentenceBoundary(cleanedDescription, 520) ||
+    'Información sincronizada en tiempo real desde AniList.';
+
+  const spanishTrailer = getVerifiedSpanishTrailerSync({
+    id: `al-${media.id}`,
+    aniListId: media.id,
+    animeMalId: media.idMal || media.id,
+    title,
+    altTitle,
+    status,
+    nextAiringEpisode: null,
+    hypeScore: 0,
+    malScore,
+    demographics: [],
+    genres: [],
+    shortSynopsisSafe: synopsis,
+    mangaBridge: {
+      volumeLabel: '',
+      chapterLabel: '',
+      format: 'Manga',
+      totalEpisodes: null,
+      rows: [],
+    },
+    fillerGuide: {
+      canonPercentage: 100,
+      fillerPercentage: 0,
+      isFillerFree: true,
+      skippableEpisodes: [],
+    },
+    isCurated: false,
+  });
 
   return {
     id: `al-${media.id}`,
@@ -361,6 +435,16 @@ export function mapAniListToSeries(media: RawAniListMedia): AnimeSeries {
     mangaMalId: mangaAdapt?.malId,
     title,
     altTitle,
+    searchKeywords: Array.from(
+      new Set(
+        [
+          media.title?.romaji,
+          media.title?.english,
+          media.title?.native,
+          ...(media.synonyms || []),
+        ].filter((v): v is string => Boolean(v && v.trim()))
+      )
+    ),
     status,
     nextAiringEpisode:
       status === 'RELEASING' && media.nextAiringEpisode
@@ -375,7 +459,7 @@ export function mapAniListToSeries(media: RawAniListMedia): AnimeSeries {
     genres: translateGenresToEs((media.genres || []).slice(0, 3)),
     platforms: mapExternalLinksToPlatforms(media.externalLinks),
     shortSynopsisSafe: synopsis,
-    trailerYoutubeId,
+    trailerYoutubeId: spanishTrailer?.youtubeId || aniListTrailerId,
     coverUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
     mangaCoverUrl: mangaAdapt?.coverUrl,
     backdropUrl: media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined,
@@ -443,6 +527,7 @@ export async function hydrateCuratedWithAniList(
         backdropUrl: live.bannerImage || live.coverImage?.extraLarge || item.backdropUrl,
         trailerYoutubeId:
           item.trailerYoutubeId ||
+          getVerifiedSpanishTrailerSync(item)?.youtubeId ||
           (live.trailer?.site === 'youtube' && live.trailer.id ? live.trailer.id : undefined),
         relations: relations.length > 0 ? relations : item.relations,
         mangaBridge: {
@@ -662,22 +747,59 @@ export async function searchAnimeAniList(search: string, signal?: AbortSignal): 
   const trimmed = search.trim();
   if (trimmed.length < 2) return [];
 
+  const expandedAliases = expandSearchTermsForApi(trimmed);
+  const hasAlias = expandedAliases.length > 0;
+
   const query = `
-    query ($search: String) {
-      Page(page: 1, perPage: 16) {
+    query ($search: String${hasAlias ? ', $alias: String' : ''}) {
+      popular: Page(page: 1, perPage: 50) {
         media(type: ANIME, search: $search, sort: POPULARITY_DESC, isAdult: false) {
           ${MEDIA_FRAGMENT}
         }
       }
+      exact: Page(page: 1, perPage: 35) {
+        media(type: ANIME, search: $search, sort: SEARCH_MATCH, isAdult: false) {
+          ${MEDIA_FRAGMENT}
+        }
+      }
+      ${
+        hasAlias
+          ? `aliasMatch: Page(page: 1, perPage: 20) {
+        media(type: ANIME, search: $alias, sort: POPULARITY_DESC, isAdult: false) {
+          ${MEDIA_FRAGMENT}
+        }
+      }`
+          : ''
+      }
     }
   `;
 
-  const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(
-    query,
-    { search: trimmed },
-    signal
-  );
-  return (data.Page.media || []).map(mapAniListToSeries);
+  const variables: Record<string, unknown> = { search: trimmed };
+  if (hasAlias) {
+    variables.alias = expandedAliases[0];
+  }
+
+  const data = await queryAniList<{
+    popular?: { media: RawAniListMedia[] };
+    exact?: { media: RawAniListMedia[] };
+    aliasMatch?: { media: RawAniListMedia[] };
+  }>(query, variables, signal);
+
+  const uniqueById = new Map<number, RawAniListMedia>();
+  for (const group of [
+    data.popular?.media || [],
+    data.exact?.media || [],
+    data.aliasMatch?.media || [],
+  ]) {
+    for (const item of group) {
+      if (!uniqueById.has(item.id)) {
+        uniqueById.set(item.id, item);
+      }
+    }
+  }
+
+  const mapped = Array.from(uniqueById.values()).map(mapAniListToSeries);
+  return rankAndFilterSearchResults(mapped, trimmed);
 }
 
 function mapCharacters(media: RawAniListMedia): AnimeCharacterCredit[] {
@@ -729,8 +851,11 @@ export async function fetchFullSeriesDetails(
   mangaCoverUrl?: string;
   platforms: StreamingPlatform[];
   trailerYoutubeId?: string;
+  trailerIsSpanish: boolean;
+  trailerChannelName?: string;
   technicalInfo?: AnimeTechnicalInfo;
   characters: AnimeCharacterCredit[];
+  synopsisEs?: string;
 }> {
   const idVar = series.aniListId ? { id: series.aniListId } : { idMal: series.animeMalId };
   const query = `
@@ -751,20 +876,37 @@ export async function fetchFullSeriesDetails(
         ? data.Media.trailer.id
         : undefined;
 
+    const [synopsisEs, resolvedTrailer] = await Promise.all([
+      !series.isCurated
+        ? (() => {
+            const sourceText =
+              cleanAniListDescription(data.Media.description) || series.shortSynopsisSafe;
+            return sourceText ? translateTextToSpanish(sourceText, signal) : Promise.resolve(undefined);
+          })()
+        : Promise.resolve(undefined),
+      resolveSpanishTrailer(series, liveTrailerId, signal),
+    ]);
+
     return {
       relations,
       mangaCoverUrl: mangaAdapt?.coverUrl || series.mangaCoverUrl,
       platforms: livePlatforms.length > 0 ? livePlatforms : series.platforms || [],
-      trailerYoutubeId: series.trailerYoutubeId || liveTrailerId,
+      trailerYoutubeId: resolvedTrailer.youtubeId || series.trailerYoutubeId || liveTrailerId,
+      trailerIsSpanish: resolvedTrailer.isSpanishSource,
+      trailerChannelName: resolvedTrailer.channelName,
       technicalInfo: mapTechnicalInfo(data.Media),
       characters: mapCharacters(data.Media),
+      synopsisEs,
     };
   } catch {
+    const fallbackTrailer = await resolveSpanishTrailer(series, series.trailerYoutubeId, signal);
     return {
       relations: series.relations || [],
       mangaCoverUrl: series.mangaCoverUrl,
       platforms: series.platforms || [],
-      trailerYoutubeId: series.trailerYoutubeId,
+      trailerYoutubeId: fallbackTrailer.youtubeId || series.trailerYoutubeId,
+      trailerIsSpanish: fallbackTrailer.isSpanishSource,
+      trailerChannelName: fallbackTrailer.channelName,
       characters: [],
     };
   }
@@ -818,7 +960,11 @@ export async function fetchSeriesByIdOrMalId(
 
   try {
     const data = await queryAniList<{ Media: RawAniListMedia }>(queryById, { id: numericId }, signal);
-    if (data.Media) return mapAniListToSeries(data.Media);
+    if (data.Media) {
+      const mapped = mapAniListToSeries(data.Media);
+      mapped.shortSynopsisSafe = await translateTextToSpanish(mapped.shortSynopsisSafe, signal);
+      return mapped;
+    }
   } catch {
     // Si no coincide como AniList ID, intentamos como idMal
   }
@@ -833,7 +979,10 @@ export async function fetchSeriesByIdOrMalId(
 
   try {
     const data = await queryAniList<{ Media: RawAniListMedia }>(queryByMal, { idMal: numericId }, signal);
-    return data.Media ? mapAniListToSeries(data.Media) : null;
+    if (!data.Media) return null;
+    const mapped = mapAniListToSeries(data.Media);
+    mapped.shortSynopsisSafe = await translateTextToSpanish(mapped.shortSynopsisSafe, signal);
+    return mapped;
   } catch {
     return null;
   }
