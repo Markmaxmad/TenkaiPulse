@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-09T15:10:38.384807Z",
+  "updatedAt": "2026-12-13T12:25:12.222041Z",
   "mangas": {
     "9788411402132": {
       "titulo": "Chainsaw Man",
@@ -20,7 +20,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-boruto-n-16/9788411402132/p/54434696",
           "disponible": false
         }
       }
@@ -44,7 +44,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-batman/9788419186843/p/54152917",
           "disponible": false
         }
       }
@@ -68,7 +68,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-bloodborne-4-el-velo-rasgado/9788467943481/p/53160671",
           "disponible": false
         }
       }
@@ -92,7 +92,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-black-clover-26-yuki-tabata-libro-fisico-tabata-yuki-libro-fisico/9788467949766/p/54192330",
           "disponible": false
         }
       }
@@ -116,7 +116,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-one-piece-n-05-3-en-1/9788411610773/p/55747593",
           "disponible": false
         }
       }
@@ -140,7 +140,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-marvel-must-have-lobezno-arma-x/9788411013345/p/54133258",
           "disponible": false
         }
       }
@@ -188,7 +188,7 @@
         "buscalibre": {
           "precio": null,
           "moneda": "MXN",
-          "url": null,
+          "url": "https://www.buscalibre.com.mx/libro-the-ancient-magus-bride-17/9788467963878/p/69580333",
           "disponible": false
         }
       }
