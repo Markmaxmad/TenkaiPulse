@@ -1,6 +1,12 @@
 import { User } from '@supabase/supabase-js';
 import { COMMUNITY_POLLS } from '../data/pollsCatalog';
 import { CommunityPoll, PollOptionTally, PollVoteSummary } from '../types/series';
+import {
+  DEMO_USER_ID,
+  getDemoPollVotes,
+  isDemoUser,
+  setDemoPollVote,
+} from './demoAccount';
 import { supabase } from './supabaseClient';
 
 interface RawPollVoteRow {
@@ -74,6 +80,15 @@ export function aggregatePollVotes(
   return summaries;
 }
 
+function getDemoVoteRows(): RawPollVoteRow[] {
+  const votes = getDemoPollVotes();
+  return Object.entries(votes).map(([poll_id, option_id]) => ({
+    poll_id,
+    option_id,
+    user_id: DEMO_USER_ID,
+  }));
+}
+
 /**
  * Lee los votos reales de todos los usuarios en `radar_poll_votes` y calcula
  * los porcentajes exactos en tiempo real por encuesta y opción.
@@ -81,18 +96,23 @@ export function aggregatePollVotes(
 export async function fetchAllPollsSummary(
   currentUserId: string | null
 ): Promise<Record<string, PollVoteSummary>> {
-  const empty = buildEmptyPollSummaries();
-  if (!supabase) return empty;
+  let baseRows: RawPollVoteRow[] = [];
 
-  const { data, error } = await supabase
-    .from('radar_poll_votes')
-    .select('poll_id, option_id, user_id');
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('radar_poll_votes')
+      .select('poll_id, option_id, user_id');
 
-  if (error || !data) {
-    return empty;
+    if (!error && data) {
+      baseRows = data as RawPollVoteRow[];
+    }
   }
 
-  return aggregatePollVotes(data as RawPollVoteRow[], currentUserId);
+  if (currentUserId === DEMO_USER_ID) {
+    baseRows = [...baseRows, ...getDemoVoteRows()];
+  }
+
+  return aggregatePollVotes(baseRows, currentUserId);
 }
 
 /**
@@ -104,15 +124,20 @@ export async function castPollVote(
   pollId: string,
   optionId: string
 ): Promise<Record<string, PollVoteSummary>> {
-  if (!supabase) {
-    throw new Error('Supabase no configurado.');
-  }
-
   const pollExists = COMMUNITY_POLLS.find(
     (poll) => poll.id === pollId && poll.options.some((opt) => opt.id === optionId)
   );
   if (!pollExists) {
     throw new Error('Encuesta u opción no válida.');
+  }
+
+  if (isDemoUser(user)) {
+    setDemoPollVote(pollId, optionId);
+    return fetchAllPollsSummary(user.id);
+  }
+
+  if (!supabase) {
+    throw new Error('Supabase no configurado.');
   }
 
   const { error } = await supabase.from('radar_poll_votes').upsert(

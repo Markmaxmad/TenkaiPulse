@@ -720,6 +720,7 @@ export function AnimeDetailPage({
                 alt={`${series.title} (${coverMode === 'anime' ? 'Anime' : 'Manga'})`}
                 title={series.title}
                 formatLabel={coverMode === 'anime' ? 'Anime' : series.mangaBridge.format}
+                eager
                 className="h-full w-full"
               />
 

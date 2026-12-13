@@ -7,6 +7,19 @@ import {
   ReviewPayload,
   WatchlistEntry,
 } from '../types/series';
+import {
+  addDemoReview,
+  addDemoWatchlist,
+  deleteDemoRatingByAnimeId,
+  DEMO_USER_ID,
+  getDemoRatings,
+  getDemoReviewsByAnime,
+  getDemoWatchlist,
+  isDemoUser,
+  removeDemoReview,
+  removeDemoWatchlist,
+  upsertDemoRating,
+} from './demoAccount';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
@@ -32,6 +45,9 @@ export function getSeriesNumericKey(series: AnimeSeries): number {
 }
 
 export async function fetchUserWatchlist(userId: string): Promise<WatchlistEntry[]> {
+  if (userId === DEMO_USER_ID) {
+    return getDemoWatchlist();
+  }
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('radar_watchlist')
@@ -47,8 +63,11 @@ export async function addToWatchlist(
   user: User,
   series: AnimeSeries
 ): Promise<WatchlistEntry> {
-  if (!supabase) throw new Error('Supabase no configurado.');
   const animeId = getSeriesNumericKey(series);
+  if (isDemoUser(user)) {
+    return addDemoWatchlist(series, animeId);
+  }
+  if (!supabase) throw new Error('Supabase no configurado.');
 
   const { data, error } = await supabase
     .from('radar_watchlist')
@@ -70,6 +89,10 @@ export async function addToWatchlist(
 }
 
 export async function removeFromWatchlist(user: User, animeId: number): Promise<void> {
+  if (isDemoUser(user)) {
+    removeDemoWatchlist(animeId);
+    return;
+  }
   if (!supabase) throw new Error('Supabase no configurado.');
   const { error } = await supabase
     .from('radar_watchlist')
@@ -81,6 +104,9 @@ export async function removeFromWatchlist(user: User, animeId: number): Promise<
 }
 
 export async function fetchUserRatings(userId: string): Promise<RatingEntry[]> {
+  if (userId === DEMO_USER_ID) {
+    return getDemoRatings();
+  }
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('radar_ratings')
@@ -97,9 +123,13 @@ export async function upsertUserRating(
   series: AnimeSeries,
   score: number
 ): Promise<RatingEntry> {
-  if (!supabase) throw new Error('Supabase no configurado.');
   const clampedScore = Math.max(1, Math.min(10, Math.round(score)));
   const animeId = getSeriesNumericKey(series);
+
+  if (isDemoUser(user)) {
+    return upsertDemoRating(series, animeId, clampedScore);
+  }
+  if (!supabase) throw new Error('Supabase no configurado.');
 
   const { data, error } = await supabase
     .from('radar_ratings')
@@ -123,6 +153,10 @@ export async function upsertUserRating(
 }
 
 export async function deleteUserRating(user: User, animeId: number): Promise<void> {
+  if (isDemoUser(user)) {
+    deleteDemoRatingByAnimeId(animeId);
+    return;
+  }
   if (!supabase) throw new Error('Supabase no configurado.');
   const { error } = await supabase
     .from('radar_ratings')
@@ -137,11 +171,14 @@ export async function submitCommunityContribution(
   user: User,
   payload: ContributionPayload
 ): Promise<void> {
-  if (!supabase) throw new Error('Supabase no configurado.');
   const notes = payload.notes.trim().slice(0, 1000);
   if (notes.length < 5) {
     throw new Error('Describe tu aporte con al menos 5 caracteres.');
   }
+  if (isDemoUser(user)) {
+    return;
+  }
+  if (!supabase) throw new Error('Supabase no configurado.');
 
   const { error } = await supabase.from('radar_contributions').insert({
     user_id: user.id,
@@ -157,7 +194,8 @@ export async function submitCommunityContribution(
 }
 
 export async function fetchAnimeReviews(animeId: number): Promise<AnimeReviewEntry[]> {
-  if (!supabase) return [];
+  const demoReviews = getDemoReviewsByAnime(animeId);
+  if (!supabase) return demoReviews;
   const { data, error } = await supabase
     .from('radar_reviews')
     .select(
@@ -168,17 +206,15 @@ export async function fetchAnimeReviews(animeId: number): Promise<AnimeReviewEnt
     .limit(20);
 
   if (error) {
-    // Si la tabla aún no fue creada en Supabase, degradar limpiamente sin romper la ficha
-    return [];
+    return demoReviews;
   }
-  return (data || []) as AnimeReviewEntry[];
+  return [...demoReviews, ...((data || []) as AnimeReviewEntry[])];
 }
 
 export async function submitAnimeReview(
   user: User,
   payload: ReviewPayload
 ): Promise<AnimeReviewEntry> {
-  if (!supabase) throw new Error('Supabase no configurado.');
   const headline = payload.headline.trim().slice(0, 120);
   const body = payload.body.trim().slice(0, 1200);
   const clampedRating = Math.max(1, Math.min(10, Math.round(payload.rating)));
@@ -189,6 +225,17 @@ export async function submitAnimeReview(
   if (body.length < 10) {
     throw new Error('Tu reseña debe tener al menos 10 caracteres.');
   }
+
+  if (isDemoUser(user)) {
+    return addDemoReview({
+      ...payload,
+      rating: clampedRating,
+      headline,
+      body,
+    });
+  }
+
+  if (!supabase) throw new Error('Supabase no configurado.');
 
   const rawMetaName =
     (user.user_metadata?.full_name as string | undefined) ||
@@ -223,6 +270,10 @@ export async function submitAnimeReview(
 }
 
 export async function deleteAnimeReview(user: User, reviewId: string): Promise<void> {
+  if (isDemoUser(user)) {
+    removeDemoReview(reviewId);
+    return;
+  }
   if (!supabase) throw new Error('Supabase no configurado.');
   const { error } = await supabase
     .from('radar_reviews')

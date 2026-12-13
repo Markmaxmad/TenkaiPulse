@@ -846,6 +846,52 @@ export async function fetchWeeklyAiringSchedule(signal?: AbortSignal): Promise<A
 }
 
 /**
+ * Obtiene episodios reales que se emiten dentro de los próximos 60 minutos en AniList.
+ */
+export async function fetchImminentAiringSchedules(
+  signal?: AbortSignal
+): Promise<AiringScheduleEntry[]> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const startSec = nowSec - 30;
+  const endSec = nowSec + 60 * 60;
+
+  const query = `
+    query ($start: Int, $end: Int) {
+      Page(page: 1, perPage: 30) {
+        airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          id
+          airingAt
+          episode
+          media {
+            ${MEDIA_FRAGMENT}
+          }
+        }
+      }
+    }
+  `;
+
+  const data = await queryAniList<{
+    Page: {
+      airingSchedules: Array<{
+        id: number;
+        airingAt: number;
+        episode: number;
+        media: RawAniListMedia & { isAdult?: boolean };
+      }>;
+    };
+  }>(query, { start: startSec, end: endSec }, signal);
+
+  return (data.Page.airingSchedules || [])
+    .filter((s) => s.media && !s.media.isAdult && !s.media.genres?.includes('Hentai'))
+    .map((item) => ({
+      id: item.id,
+      airingAt: item.airingAt,
+      episode: item.episode,
+      series: mapAniListToSeries(item.media),
+    }));
+}
+
+/**
  * Filtra en vivo desde AniList por tema/género o etiqueta del Mega-Menú.
  */
 export async function fetchAnimeByTheme(theme: ThemeFilter, signal?: AbortSignal): Promise<AnimeSeries[]> {

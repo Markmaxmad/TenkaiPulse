@@ -1,30 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
-  ArrowLeft,
-  Bookmark,
   BookOpen,
   Calendar,
   ChevronRight,
   Newspaper,
-  Star,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimeDetailPage } from './components/AnimeDetailPage';
 import { AuthPage } from './components/AuthPage';
 import { CarouselRow } from './components/CarouselRow';
+import { CatalogSectionView } from './components/CatalogSectionView';
 import { DirectoryAZView } from './components/DirectoryAZView';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroCarousel } from './components/HeroCarousel';
+import {
+  HomeExploreShelf,
+  HomeMangaFillerShelf,
+  HomeNewsStrip,
+} from './components/HomeInteractiveShelves';
 import { HomePollsSection } from './components/HomePollsSection';
 import { LoginBenefitsBlock } from './components/LoginBenefitsBlock';
 import { MissionTitleBanner } from './components/MissionTitleBanner';
 import { NewsSectionView } from './components/NewsSectionView';
 import { PollsPageView } from './components/PollsPageView';
 import { RadarIntroStage, RadarLoaderInline } from './components/RadarIntro';
+import {
+  ImminentReleaseAlert,
+  ReleaseAlertsFloating,
+} from './components/ReleaseAlertsFloating';
 import { SearchResultsView } from './components/SearchResultsView';
-import { SeriesCard } from './components/SeriesCard';
 import { WeeklyCalendarView } from './components/WeeklyCalendarView';
 import { COMMUNITY_POLLS } from './data/pollsCatalog';
 import { SERIES_CATALOG } from './data/seriesCatalog';
@@ -32,6 +38,7 @@ import { rankAndFilterSearchResults } from './utils/searchMatch';
 import {
   fetchAnimeByTheme,
   fetchCoversByMalIds,
+  fetchImminentAiringSchedules,
   fetchReleasingAnime,
   fetchSeriesByIdOrMalId,
   fetchUpcomingAnime,
@@ -45,6 +52,11 @@ import {
   castPollVote,
   fetchAllPollsSummary,
 } from './services/pollsService';
+import {
+  clearDemoSession,
+  DEMO_USER,
+  isDemoSessionActive,
+} from './services/demoAccount';
 import {
   addToWatchlist,
   deleteUserRating,
@@ -70,6 +82,18 @@ import {
 
 const SPOILER_STORAGE_KEY = 'tenkai_pulse_spoiler_free';
 const LAST_HERO_IDS_KEY = 'tenkai_last_hero_ids';
+const DISMISSED_ALERTS_KEY = 'tenkai_dismissed_release_alerts';
+
+function readDismissedAlertKeys(): string[] {
+  try {
+    const raw = localStorage.getItem(DISMISSED_ALERTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String).slice(-40) : [];
+  } catch {
+    return [];
+  }
+}
 
 function readPreviousHeroIds(): Set<string> {
   try {
@@ -155,6 +179,8 @@ export default function App() {
   const [releasingNow, setReleasingNow] = useState<AnimeSeries[]>([]);
   const [upcomingNow, setUpcomingNow] = useState<AnimeSeries[]>([]);
   const [weeklySchedule, setWeeklySchedule] = useState<AiringScheduleEntry[]>([]);
+  const [imminentSchedules, setImminentSchedules] = useState<AiringScheduleEntry[]>([]);
+  const [dismissedAlertKeys, setDismissedAlertKeys] = useState<string[]>(readDismissedAlertKeys);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
 
   const [newsItems, setNewsItems] = useState<AnimeNewsItem[]>([]);
@@ -200,8 +226,10 @@ export default function App() {
   const [loadingHashSeries, setLoadingHashSeries] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // Estado de autenticación y datos personales en Supabase
-  const [user, setUser] = useState<User | null>(null);
+  // Estado de autenticación y datos personales en Supabase (con soporte de Cuenta Demo)
+  const [user, setUser] = useState<User | null>(() =>
+    isDemoSessionActive() ? DEMO_USER : null
+  );
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([]);
   const [ratings, setRatings] = useState<RatingEntry[]>([]);
   const [loginPageOpen, setLoginPageOpen] = useState<boolean>(() =>
@@ -242,13 +270,25 @@ export default function App() {
     supabase.auth
       .getSession()
       .then(({ data }) => {
-        if (active) setUser(data.session?.user ?? null);
+        if (!active) return;
+        if (data.session?.user) {
+          clearDemoSession();
+          setUser(data.session.user);
+        } else if (isDemoSessionActive()) {
+          setUser(DEMO_USER);
+        } else {
+          setUser(null);
+        }
       })
       .catch(() => {});
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) {
-        setUser(session?.user ?? null);
+      if (!active) return;
+      if (session?.user) {
+        clearDemoSession();
+        setUser(session.user);
+      } else if (!isDemoSessionActive()) {
+        setUser(null);
       }
     });
 
@@ -326,6 +366,31 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  // Monitoreo continuo de estrenos en la próxima hora para disparar alertas (<10 min)
+  useEffect(() => {
+    let activeController: AbortController | null = null;
+
+    const refreshImminent = () => {
+      activeController?.abort();
+      activeController = new AbortController();
+      fetchImminentAiringSchedules(activeController.signal)
+        .then((entries) => {
+          if (!activeController?.signal.aborted) {
+            setImminentSchedules(entries);
+          }
+        })
+        .catch(() => {});
+    };
+
+    refreshImminent();
+    const interval = window.setInterval(refreshImminent, 5 * 60 * 1000);
+
+    return () => {
+      activeController?.abort();
+      window.clearInterval(interval);
+    };
+  }, []);
+
   // Cargar votos reales de encuestas de la comunidad desde Supabase
   useEffect(() => {
     let active = true;
@@ -383,9 +448,11 @@ export default function App() {
     return () => controller.abort();
   }, [navMode, weeklySchedule.length]);
 
-  // Cargar Noticias RSS cuando el usuario entra a "novedades"
+  // Cargar Noticias RSS para inicio y sección "novedades"
   useEffect(() => {
-    if (navMode !== 'novedades' || newsItems.length > 0) return;
+    if ((navMode !== 'inicio' && navMode !== 'novedades') || newsItems.length > 0) {
+      return;
+    }
     const controller = new AbortController();
     setLoadingNews(true);
     fetchAnimeNews(controller.signal)
@@ -459,11 +526,17 @@ export default function App() {
 
   const heroSlides = useMemo(() => {
     const poolMap = new Map<number, AnimeSeries>();
-    for (const c of curatedCatalog) poolMap.set(getSeriesNumericKey(c), c);
-    for (const r of mergeWithCurated(releasingNow)) poolMap.set(getSeriesNumericKey(r), r);
-    for (const u of mergeWithCurated(upcomingNow)) {
-      const key = getSeriesNumericKey(u);
-      if (!poolMap.has(key)) poolMap.set(key, u);
+    for (const r of mergeWithCurated(releasingNow)) {
+      if (r.status === 'RELEASING') {
+        poolMap.set(getSeriesNumericKey(r), r);
+      }
+    }
+    if (poolMap.size === 0) {
+      for (const c of curatedCatalog) {
+        if (c.status === 'RELEASING') {
+          poolMap.set(getSeriesNumericKey(c), c);
+        }
+      }
     }
 
     const candidates = Array.from(poolMap.values()).filter((s) =>
@@ -478,27 +551,14 @@ export default function App() {
           seededSlideOrder(heroPageSeed, getSeriesNumericKey(b))
       );
 
-    const fresh = candidates.filter((s) => !prevIds.has(s.id));
-    const repeated = candidates.filter((s) => prevIds.has(s.id));
+    const fresh = sortBySeed(candidates.filter((s) => !prevIds.has(s.id)));
+    const repeated = sortBySeed(candidates.filter((s) => prevIds.has(s.id)));
 
-    const freshWithBackdrop = sortBySeed(fresh.filter((s) => Boolean(s.backdropUrl)));
-    const freshCoverOnly = sortBySeed(fresh.filter((s) => !s.backdropUrl));
-    const repeatedWithBackdrop = sortBySeed(repeated.filter((s) => Boolean(s.backdropUrl)));
-    const repeatedCoverOnly = sortBySeed(repeated.filter((s) => !s.backdropUrl));
-
-    return [
-      ...freshWithBackdrop,
-      ...freshCoverOnly,
-      ...repeatedWithBackdrop,
-      ...repeatedCoverOnly,
-    ].slice(0, 5);
-  }, [curatedCatalog, releasingNow, upcomingNow, mergeWithCurated, heroPageSeed]);
+    return [...fresh, ...repeated].slice(0, 5);
+  }, [curatedCatalog, releasingNow, mergeWithCurated, heroPageSeed]);
 
   useEffect(() => {
-    if (heroSlides.length === 0) return;
-    const isHydrated =
-      releasingNow.length > 0 || heroSlides.some((slide) => Boolean(slide.backdropUrl));
-    if (!isHydrated) return;
+    if (heroSlides.length === 0 || releasingNow.length === 0) return;
     try {
       localStorage.setItem(
         LAST_HERO_IDS_KEY,
@@ -520,16 +580,6 @@ export default function App() {
     [upcomingNow, mergeWithCurated]
   );
 
-  const mangaBridgeRow = useMemo(
-    () => [...curatedCatalog].sort((a, b) => b.hypeScore - a.hypeScore),
-    [curatedCatalog]
-  );
-
-  const fillerFreeRow = useMemo(
-    () => curatedCatalog.filter((s) => s.fillerGuide.isFillerFree),
-    [curatedCatalog]
-  );
-
   const allCombinedPool = useMemo(() => {
     const map = new Map<number, AnimeSeries>();
     for (const c of curatedCatalog) map.set(c.animeMalId, c);
@@ -539,6 +589,12 @@ export default function App() {
     }
     return Array.from(map.values());
   }, [curatedCatalog, releasingNow, upcomingNow, mergeWithCurated]);
+
+  const topTenRow = useMemo(() => {
+    return [...allCombinedPool]
+      .sort((a, b) => b.malScore - a.malScore || b.hypeScore - a.hypeScore)
+      .slice(0, 10);
+  }, [allCombinedPool]);
 
   const isSeriesInWatchlist = useCallback(
     (series: AnimeSeries | null) => {
@@ -566,6 +622,95 @@ export default function App() {
     },
     [ratings]
   );
+
+  const imminentAlerts = useMemo<ImminentReleaseAlert[]>(() => {
+    const dismissedSet = new Set(dismissedAlertKeys);
+    const bySeriesKey = new Map<number, ImminentReleaseAlert>();
+    const TEN_MIN_MS = 10 * 60 * 1000;
+
+    const considerCandidate = (
+      series: AnimeSeries,
+      episode: number,
+      airingAt: number
+    ) => {
+      const diffMs = airingAt * 1000 - nowMs;
+      if (diffMs <= 0 || diffMs > TEN_MIN_MS) return;
+
+      const numericKey = getSeriesNumericKey(series);
+      const alertKey = `${numericKey}-ep${episode}`;
+      if (dismissedSet.has(alertKey)) return;
+
+      const mergedSeries = mergeWithCurated([series])[0] || series;
+      const existing = bySeriesKey.get(numericKey);
+      const remainingSec = Math.ceil(diffMs / 1000);
+
+      if (!existing || remainingSec < existing.remainingSec) {
+        bySeriesKey.set(numericKey, {
+          key: alertKey,
+          series: mergedSeries,
+          episode,
+          airingAt,
+          remainingSec,
+          isInWatchlist: isSeriesInWatchlist(mergedSeries),
+        });
+      }
+    };
+
+    for (const entry of imminentSchedules) {
+      considerCandidate(entry.series, entry.episode, entry.airingAt);
+    }
+
+    for (const series of allCombinedPool) {
+      if (series.status === 'RELEASING' && series.nextAiringEpisode?.airingAt) {
+        considerCandidate(
+          series,
+          series.nextAiringEpisode.episode,
+          series.nextAiringEpisode.airingAt
+        );
+      }
+    }
+
+    return Array.from(bySeriesKey.values()).sort((a, b) => {
+      if (a.isInWatchlist !== b.isInWatchlist) {
+        return a.isInWatchlist ? -1 : 1;
+      }
+      return a.remainingSec - b.remainingSec;
+    });
+  }, [
+    imminentSchedules,
+    allCombinedPool,
+    nowMs,
+    dismissedAlertKeys,
+    mergeWithCurated,
+    isSeriesInWatchlist,
+  ]);
+
+  const handleDismissAlert = useCallback((alertKey: string) => {
+    setDismissedAlertKeys((prev) => {
+      if (prev.includes(alertKey)) return prev;
+      const next = [...prev, alertKey].slice(-40);
+      try {
+        localStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleDismissAllAlerts = useCallback(() => {
+    const activeKeys = imminentAlerts.map((a) => a.key);
+    if (activeKeys.length === 0) return;
+    setDismissedAlertKeys((prev) => {
+      const merged = Array.from(new Set([...prev, ...activeKeys])).slice(-40);
+      try {
+        localStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify(merged));
+      } catch {
+        // Ignore storage errors
+      }
+      return merged;
+    });
+  }, [imminentAlerts]);
 
   const recommendedRow = useMemo(() => {
     if (!user) return [];
@@ -965,6 +1110,7 @@ export default function App() {
   }, [user, loginPageOpen, handleAuthSuccess]);
 
   const handleSignOut = useCallback(async () => {
+    clearDemoSession();
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -1230,6 +1376,10 @@ export default function App() {
                   initialMode={authMode}
                   contextMessage={authMessage}
                   onSuccess={handleAuthSuccess}
+                  onDemoLogin={(demoUser) => {
+                    setUser(demoUser);
+                    handleAuthSuccess();
+                  }}
                 />
               ) : loadingHashSeries && !activeAnimePageSeries ? (
                 <div className="pt-20">
@@ -1295,7 +1445,11 @@ export default function App() {
                 <DirectoryAZView
                   baseCatalog={allCombinedPool}
                   nowMs={nowMs}
+                  isInWatchlist={isSeriesInWatchlist}
+                  getUserRating={getSeriesUserRating}
+                  onToggleWatchlist={handleToggleWatchlist}
                   onSelectSeries={openAnimePage}
+                  onSwitchCatalogTab={handleSelectNavMode}
                   onBackHome={() => handleSelectNavMode('inicio')}
                 />
               ) : navMode === 'novedades' ? (
@@ -1308,104 +1462,34 @@ export default function App() {
                   onBackHome={() => handleSelectNavMode('inicio')}
                 />
               ) : navMode !== 'inicio' ? (
-                <section className="mx-auto max-w-[1440px] px-4 pt-24 sm:px-6 lg:px-8">
-                  <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                        {navHeadingLabel}
-                      </h1>
-                      <p className="mt-1 font-mono text-xs text-zinc-400 tabular-nums">
-                        {loadingTheme ? 'Consultando AniList...' : `${filteredGridItems.length} series`}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNavMode('inicio')}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#121216] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" />
-                      <span>Volver al Inicio</span>
-                    </button>
-                  </div>
-
-                  {loadingTheme ? (
-                    <RadarLoaderInline label="Cargando catálogo en tiempo real..." />
-                  ) : (navMode === 'mi-lista' || navMode === 'mis-valoraciones') &&
-                    filteredGridItems.length === 0 ? (
-                    <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-8 text-center">
-                      <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#9333EA]/15 text-[#9333EA]">
-                        {navMode === 'mi-lista' ? (
-                          <Bookmark className="h-6 w-6" />
-                        ) : (
-                          <Star className="h-6 w-6" />
-                        )}
-                      </span>
-                      <h2 className="mt-4 font-display text-lg font-bold text-white">
-                        {navMode === 'mi-lista'
-                          ? 'Tu lista de seguimiento está vacía'
-                          : 'Aún no has calificado ningún anime'}
-                      </h2>
-                      <p className="mx-auto mt-1.5 max-w-md text-xs sm:text-sm text-zinc-400">
-                        {navMode === 'mi-lista'
-                          ? 'Entra a la ficha de cualquier anime y presiona "+ Mi Lista" para seguir sus estrenos.'
-                          : 'Califica tus animes favoritos de 1 a 10 estrellas para ver aquí tu historial y activar recomendaciones personalizadas.'}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectNavMode('inicio')}
-                        className="mt-5 inline-flex min-h-[44px] items-center rounded-lg bg-[#7C3AED] px-5 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
-                      >
-                        Explorar catálogo
-                      </button>
-                    </div>
-                  ) : navMode === 'mis-valoraciones' ? (
-                    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
-                      {myRatedSeries.map(({ series, userScore }) => (
-                        <div key={series.id} className="space-y-2">
-                          <SeriesCard
-                            series={series}
-                            nowMs={nowMs}
-                            variant="grid"
-                            showCountdown
-                            onOpenDetail={openAnimePage}
-                          />
-                          <div className="flex items-center justify-between rounded-lg border border-[#27272A] bg-[#141519] px-2.5 py-1.5 text-xs">
-                            <span className="text-zinc-400">Tu nota</span>
-                            <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400 tabular-nums">
-                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                              {userScore} / 10
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
-                      {filteredGridItems.map((series) => (
-                        <SeriesCard
-                          key={series.id}
-                          series={series}
-                          nowMs={nowMs}
-                          variant="grid"
-                          showCountdown
-                          onOpenDetail={openAnimePage}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
+                <CatalogSectionView
+                  navMode={navMode}
+                  headingLabel={navHeadingLabel}
+                  items={filteredGridItems}
+                  myRatedSeries={myRatedSeries}
+                  loading={loadingTheme}
+                  nowMs={nowMs}
+                  isInWatchlist={isSeriesInWatchlist}
+                  getUserRating={getSeriesUserRating}
+                  onToggleWatchlist={handleToggleWatchlist}
+                  onSelectSeries={openAnimePage}
+                  onSwitchCatalogTab={handleSelectNavMode}
+                  onBackHome={() => handleSelectNavMode('inicio')}
+                />
               ) : (
                 <>
                   <HeroCarousel
                     slides={heroSlides}
                     nowMs={nowMs}
                     spoilerFreeMode={spoilerFreeMode}
+                    isInWatchlist={isSeriesInWatchlist}
+                    onToggleWatchlist={handleToggleWatchlist}
                     onOpenDetail={openAnimePage}
+                    onOpenCalendar={() => handleSelectNavMode('calendario')}
                   />
 
-                  <div className="mt-6 sm:mt-8 relative z-20 space-y-9 sm:space-y-12">
-                    {/* Accesos rápidos destacados arriba del Radar Semanal */}
+                  <div className="mt-6 sm:mt-8 relative z-20 space-y-10 sm:space-y-12">
+                    {/* Accesos rápidos destacados estilo IMDb Featured */}
                     <section
                       aria-label="Accesos rápidos"
                       className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"
@@ -1413,7 +1497,6 @@ export default function App() {
                       <MissionTitleBanner />
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        {/* Botón principal llamativo: Calendario Semanal */}
                         <button
                           type="button"
                           onClick={() => handleSelectNavMode('calendario')}
@@ -1435,7 +1518,6 @@ export default function App() {
                           <ChevronRight className="h-5 w-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
                         </button>
 
-                        {/* Botón 2: Guías Anime -> Manga */}
                         <button
                           type="button"
                           onClick={() => handleSelectNavMode('guias-manga')}
@@ -1457,7 +1539,6 @@ export default function App() {
                           <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white" />
                         </button>
 
-                        {/* Botón 3: Noticias y Novedades */}
                         <button
                           type="button"
                           onClick={() => handleSelectNavMode('novedades')}
@@ -1481,37 +1562,53 @@ export default function App() {
                       </div>
                     </section>
 
+                    {/* IMDb "What to Watch" interactivo por plataforma y género */}
+                    <HomeExploreShelf
+                      allPool={allCombinedPool}
+                      nowMs={nowMs}
+                      isInWatchlist={isSeriesInWatchlist}
+                      getUserRating={getSeriesUserRating}
+                      onToggleWatchlist={handleToggleWatchlist}
+                      onOpenDetail={openAnimePage}
+                      onOpenDirectory={() => handleSelectNavMode('directorio-az')}
+                      onOpenPopular={() => handleSelectNavMode('popular')}
+                    />
+
                     {recommendedRow.length > 0 && (
                       <CarouselRow
                         id="recomendado-para-ti"
                         title="Recomendado para ti"
+                        subtitle="Elegido según tu lista de seguimiento y valoraciones"
                         items={recommendedRow}
                         nowMs={nowMs}
                         showCountdown
+                        isInWatchlist={isSeriesInWatchlist}
+                        getUserRating={getSeriesUserRating}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onViewAll={() => handleSelectNavMode('mi-lista')}
+                        viewAllLabel="Mi Lista"
                         onOpenDetail={openAnimePage}
                       />
                     )}
 
+                    {/* Top 10 en Tenkai Radar estilo IMDb Top 10 */}
                     <CarouselRow
-                      id="radar-semanal"
-                      title="Radar Semanal (En Emisión Ahora)"
-                      items={radarWeeklyRow}
+                      id="top-10-tenkai"
+                      title="Top 10 en Tenkai Radar"
+                      subtitle="Las series mejor valoradas esta semana"
+                      items={topTenRow}
                       nowMs={nowMs}
+                      ranked
                       showCountdown
+                      isInWatchlist={isSeriesInWatchlist}
+                      getUserRating={getSeriesUserRating}
+                      onToggleWatchlist={handleToggleWatchlist}
+                      onViewAll={() => handleSelectNavMode('popular')}
+                      viewAllLabel="Ver Top completo"
                       onOpenDetail={openAnimePage}
                     />
 
-                    {upcomingRow.length > 0 && (
-                      <CarouselRow
-                        id="proximos-estrenos"
-                        title="Próximos Estrenos"
-                        items={upcomingRow}
-                        nowMs={nowMs}
-                        showCountdown
-                        onOpenDetail={openAnimePage}
-                      />
-                    )}
-
+                    {/* Votaciones interactivas de la comunidad */}
                     <HomePollsSection
                       allPool={allCombinedPool}
                       extraCoversByMalId={extraPollCoversByMalId}
@@ -1523,20 +1620,53 @@ export default function App() {
                       onExploreMorePolls={() => handleSelectNavMode('votaciones')}
                     />
 
+                    {/* En emisión ahora & Próximamente */}
                     <CarouselRow
-                      id="puente-manga"
-                      title="Puente al Manga (¿Dónde continuar?)"
-                      items={mangaBridgeRow}
+                      id="radar-semanal"
+                      title="Radar Semanal (En Emisión Ahora)"
+                      subtitle="Episodios con cuenta regresiva sincronizada con AniList"
+                      items={radarWeeklyRow}
                       nowMs={nowMs}
+                      showCountdown
+                      isInWatchlist={isSeriesInWatchlist}
+                      getUserRating={getSeriesUserRating}
+                      onToggleWatchlist={handleToggleWatchlist}
+                      onViewAll={() => handleSelectNavMode('calendario')}
+                      viewAllLabel="Ver calendario"
                       onOpenDetail={openAnimePage}
                     />
 
-                    <CarouselRow
-                      id="cero-relleno"
-                      title="0% Relleno (Directo al Grano)"
-                      items={fillerFreeRow}
+                    {upcomingRow.length > 0 && (
+                      <CarouselRow
+                        id="proximos-estrenos"
+                        title="Próximamente en Anime"
+                        subtitle="Estrenos anunciados y nuevas temporadas por llegar"
+                        items={upcomingRow}
+                        nowMs={nowMs}
+                        showCountdown
+                        isInWatchlist={isSeriesInWatchlist}
+                        getUserRating={getSeriesUserRating}
+                        onToggleWatchlist={handleToggleWatchlist}
+                        onOpenDetail={openAnimePage}
+                      />
+                    )}
+
+                    {/* Selector interactivo: Puente al Manga vs 0% Relleno */}
+                    <HomeMangaFillerShelf
+                      curatedCatalog={curatedCatalog}
                       nowMs={nowMs}
+                      isInWatchlist={isSeriesInWatchlist}
+                      getUserRating={getSeriesUserRating}
+                      onToggleWatchlist={handleToggleWatchlist}
                       onOpenDetail={openAnimePage}
+                      onOpenGuides={() => handleSelectNavMode('guias-manga')}
+                    />
+
+                    {/* Tira de Noticias del Día estilo IMDb Top News */}
+                    <HomeNewsStrip
+                      news={newsItems}
+                      loading={loadingNews}
+                      onViewAllNews={() => handleSelectNavMode('novedades')}
                     />
 
                     {!user && (
@@ -1555,8 +1685,6 @@ export default function App() {
 
       <Footer
         user={user}
-        spoilerFreeMode={spoilerFreeMode}
-        onToggleSpoilerFree={() => setSpoilerFreeMode((prev) => !prev)}
         onSelectNavMode={handleSelectNavMode}
         onOpenAuth={(mode = 'login') => navigateToAuthPage(mode, null)}
         onOpenContribute={() => {
@@ -1567,6 +1695,15 @@ export default function App() {
           }
         }}
       />
+
+      {!showRadarIntro && (
+        <ReleaseAlertsFloating
+          alerts={imminentAlerts}
+          onOpenSeries={openAnimePage}
+          onDismissAlert={handleDismissAlert}
+          onDismissAll={handleDismissAllAlerts}
+        />
+      )}
     </div>
   );
 }

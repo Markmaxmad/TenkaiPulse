@@ -27,7 +27,7 @@ const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
     id: 'privacidad',
     title: 'Política de Privacidad y Almacenamiento Local',
     paragraphs: [
-      'Tenkai Radar respeta tu privacidad: solo almacenamos tus listas, valoraciones, reseñas y aportes si decides iniciar sesión voluntariamente en tu cuenta.',
+      'Tenkai Radar respeta tu privacidad: solo almacenamos tus listas, valoraciones, reseñas, votos y aportes si decides iniciar sesión voluntariamente en tu cuenta.',
       'La aplicación utiliza el almacenamiento local de tu navegador (localStorage) para recordar tu preferencia del modo "Sin Spoilers" y guardar una caché temporal de 15 minutos con el fin de acelerar la carga de horarios y portadas.',
       'Puedes borrar estos datos locales o eliminar tus valoraciones en cualquier momento.',
     ],
@@ -54,8 +54,6 @@ const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
 
 interface FooterProps {
   user: User | null;
-  spoilerFreeMode: boolean;
-  onToggleSpoilerFree: () => void;
   onSelectNavMode: (mode: NavFilterMode) => void;
   onOpenAuth: (mode?: 'login' | 'register') => void;
   onOpenContribute: () => void;
@@ -63,8 +61,6 @@ interface FooterProps {
 
 export function Footer({
   user,
-  spoilerFreeMode,
-  onToggleSpoilerFree,
   onSelectNavMode,
   onOpenAuth,
   onOpenContribute,
@@ -90,9 +86,9 @@ export function Footer({
   return (
     <>
       <footer className="border-t border-zinc-800 bg-[#0F0F13] pt-10 pb-9">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 space-y-8">
-          {/* Fila Superior: CTA de inicio de sesión + Dos tarjetas oscuras */}
-          <div className="space-y-6">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6 space-y-8 text-center">
+          {/* Fila Superior Centrada: CTA de inicio de sesión + Tarjeta Ecosistema Tenkai */}
+          <div className="flex flex-col items-center space-y-6">
             {!user && (
               <div className="flex justify-center">
                 <button
@@ -105,106 +101,36 @@ export function Footer({
               </div>
             )}
 
-            <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 md:grid-cols-2">
-              {/* Tarjeta Izquierda: Redes Sociales */}
-              <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-[#141519] p-4 sm:p-5 text-center">
-                <div>
-                  <h3 className="font-display text-sm font-bold text-white">
-                    Sigue a Tenkai en redes
-                  </h3>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    Resúmenes, estrenos y guías de lectura por Markmax
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  {/* YouTube (markmax) */}
-                  <a
-                    href="https://www.youtube.com/@markmax"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="YouTube de Markmax"
-                    title="YouTube (markmax)"
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-zinc-800 bg-[#0F0F13] px-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
-                  >
-                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current text-rose-500" aria-hidden="true">
-                      <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z" />
-                    </svg>
-                    <span>markmax</span>
-                  </a>
-
-                  {/* TikTok */}
-                  <a
-                    href="https://www.tiktok.com/@markmax"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="TikTok de Tenkai"
-                    title="TikTok"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-[#0F0F13] text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
-                  >
-                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
-                      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.15 15a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.87a8.16 8.16 0 0 0 4.76 1.52v-3.4a4.85 4.85 0 0 1-1-.3Z" />
-                    </svg>
-                  </a>
-
-                  {/* Facebook */}
-                  <a
-                    href="https://www.facebook.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Facebook de Tenkai"
-                    title="Facebook"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-[#0F0F13] text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
-                  >
-                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
-                      <path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.7V4.9c-.3 0-1.3-.1-2.5-.1-2.4 0-4.1 1.5-4.1 4.2V11H7.5v3h2.7v8h3.3Z" />
-                    </svg>
-                  </a>
-
-                  {/* Instagram */}
-                  <a
-                    href="https://www.instagram.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Instagram de Tenkai"
-                    title="Instagram"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-800 bg-[#0F0F13] text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
-                  >
-                    <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
-                      <path d="M7.5 2h9A5.5 5.5 0 0 1 22 7.5v9a5.5 5.5 0 0 1-5.5 5.5h-9A5.5 5.5 0 0 1 2 16.5v-9A5.5 5.5 0 0 1 7.5 2Zm0 2A3.5 3.5 0 0 0 4 7.5v9A3.5 3.5 0 0 0 7.5 20h9a3.5 3.5 0 0 0 3.5-3.5v-9A3.5 3.5 0 0 0 16.5 4h-9Zm9.75 1.5a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5ZM12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />
-                    </svg>
-                  </a>
-                </div>
+            {/* Tarjeta centrada: Ecosistema Tenkai Vault */}
+            <a
+              href={TENKAI_VAULT_BASE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group mx-auto flex w-full max-w-md items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-[#141519] p-4 sm:p-5 text-left transition-colors hover:border-[#9333EA]/70 hover:bg-[#191822]"
+            >
+              <div className="min-w-0 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
+                  Ecosistema Tenkai
+                </p>
+                <p className="font-display text-sm sm:text-base font-bold text-white group-hover:text-[#E9D5FF]">
+                  Tenkai Vault
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Compara precios y compra tus tomos físicos
+                </p>
               </div>
 
-              {/* Tarjeta Derecha: Ecosistema Tenkai Vault */}
-              <a
-                href={TENKAI_VAULT_BASE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-[#141519] p-4 sm:p-5 transition-colors hover:border-[#9333EA]/70 hover:bg-[#191822]"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
-                    Ecosistema Tenkai
-                  </p>
-                  <p className="font-display text-sm sm:text-base font-bold text-white group-hover:text-[#E9D5FF]">
-                    Tenkai Vault
-                  </p>
-                  <p className="text-xs text-zinc-400">
-                    Compara precios y compra tus tomos físicos
-                  </p>
-                </div>
-
-                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#9333EA]/40 bg-[#7C3AED]/15 text-[#C084FC] transition-colors group-hover:bg-[#7C3AED] group-hover:text-white">
-                  <ExternalLink className="h-4 w-4" />
-                </span>
-              </a>
-            </div>
+              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#9333EA]/40 bg-[#7C3AED]/15 text-[#C084FC] transition-colors group-hover:bg-[#7C3AED] group-hover:text-white">
+                <ExternalLink className="h-4 w-4" />
+              </span>
+            </a>
           </div>
 
-          {/* Fila Central: Enlaces de navegación en 2 filas centradas estilo IMDb */}
-          <nav aria-label="Navegación del pie de página" className="space-y-3 border-t border-zinc-800/80 pt-7 text-center">
+          {/* Fila Central: Enlaces de navegación centrados */}
+          <nav
+            aria-label="Navegación del pie de página"
+            className="space-y-3 border-t border-zinc-800/80 pt-7 text-center"
+          >
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs sm:text-sm font-medium text-zinc-300">
               <button
                 type="button"
@@ -248,15 +174,6 @@ export function Footer({
               >
                 Guías Sin Relleno
               </button>
-              <a
-                href={TENKAI_VAULT_BASE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#C084FC] transition-colors hover:text-white"
-              >
-                <span>Tenkai Vault (Tienda Manga)</span>
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs sm:text-sm text-zinc-400">
@@ -292,20 +209,6 @@ export function Footer({
                 className="transition-colors hover:text-white"
               >
                 Contribuye a Tenkai Radar
-              </button>
-              <button
-                type="button"
-                onClick={onToggleSpoilerFree}
-                className="transition-colors hover:text-white"
-              >
-                Modo Sin Spoilers ({spoilerFreeMode ? 'Activo' : 'Desactivado'})
-              </button>
-              <button
-                type="button"
-                onClick={() => (user ? navigateAndScroll('mi-lista') : onOpenAuth('login'))}
-                className="transition-colors hover:text-white"
-              >
-                {user ? 'Mi Cuenta' : 'Iniciar Sesión'}
               </button>
             </div>
 
@@ -345,22 +248,23 @@ export function Footer({
             </div>
           </nav>
 
-          {/* Fila Inferior: Marca y Copyright */}
-          <div className="flex flex-col items-center gap-2 border-t border-zinc-800/80 pt-6 text-center">
+          {/* Fila Inferior Centrada: Marca igual al encabezado y Copyright */}
+          <div className="flex flex-col items-center justify-center gap-2 border-t border-zinc-800/80 pt-6 text-center">
             <button
               type="button"
               onClick={() => navigateAndScroll('inicio')}
-              className="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
+              className="inline-flex items-center gap-2.5 rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
             >
               {CUSTOM_LOGO_URL.trim() !== '' && (
                 <img
                   src={CUSTOM_LOGO_URL}
                   alt="Logo de Tenkai Radar"
-                  className="h-7 w-auto shrink-0 object-contain"
+                  referrerPolicy="no-referrer"
+                  className="h-7 sm:h-8 w-auto shrink-0 object-contain rounded-none"
                 />
               )}
-              <span className="font-display text-base sm:text-lg font-extrabold tracking-widest text-white uppercase">
-                TENKAI <span className="text-[#9333EA]">RADAR</span>
+              <span className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white whitespace-nowrap">
+                Tenkai <span className="text-[#9333EA]">Radar</span>
               </span>
             </button>
 
@@ -368,7 +272,7 @@ export function Footer({
               Datos de emisión en tiempo real impulsados por AniList • Proyecto hermano de Tenkai Vault
             </p>
 
-            <p className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
               <ShieldCheck className="h-3.5 w-3.5 text-[#9333EA] shrink-0" />
               <span>© 2026 Tenkai Radar by Markmax</span>
             </p>

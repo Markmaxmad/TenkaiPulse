@@ -1,5 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, Lock, Mail } from 'lucide-react';
+import { User } from '@supabase/supabase-js';
+import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, Sparkles } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { DEMO_CREDENTIALS, startDemoSession } from '../services/demoAccount';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import { CUSTOM_LOGO_URL } from './Header';
 import { LoginBenefitsBlock } from './LoginBenefitsBlock';
@@ -8,6 +11,7 @@ interface AuthPageProps {
   initialMode?: 'login' | 'register';
   contextMessage?: string | null;
   onSuccess: () => void;
+  onDemoLogin: (demoUser: User) => void;
 }
 
 function translateAuthErrorEs(rawMessage: string): string {
@@ -43,6 +47,7 @@ export function AuthPage({
   initialMode = 'login',
   contextMessage,
   onSuccess,
+  onDemoLogin,
 }: AuthPageProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
@@ -50,6 +55,7 @@ export function AuthPage({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
     setMode(initialMode);
@@ -62,6 +68,17 @@ export function AuthPage({
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    const cleanEmail = email.trim();
+    if (
+      mode === 'login' &&
+      cleanEmail.toLowerCase() === DEMO_CREDENTIALS.email &&
+      password === DEMO_CREDENTIALS.password
+    ) {
+      const demo = startDemoSession();
+      onDemoLogin(demo);
+      return;
+    }
+
     if (!supabase || !isSupabaseConfigured) {
       setErrorMsg(
         'El servicio de cuentas no está disponible temporalmente. Inténtalo más tarde.'
@@ -69,7 +86,6 @@ export function AuthPage({
       return;
     }
 
-    const cleanEmail = email.trim();
     if (!cleanEmail || password.length < 6) {
       setErrorMsg('Ingresa un correo válido y una contraseña de al menos 6 caracteres.');
       return;
@@ -140,12 +156,23 @@ export function AuthPage({
   return (
     <section
       aria-labelledby="auth-page-heading"
-      className="mx-auto flex min-h-[calc(100vh-140px)] max-w-[1280px] items-center px-4 pt-24 pb-12 sm:px-6 lg:px-10"
+      className="relative mx-auto flex min-h-[calc(100vh-140px)] max-w-[1160px] items-center px-4 pt-24 pb-14 sm:px-6 lg:px-10"
     >
-      <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-12 items-stretch">
-        {/* Columna Izquierda: Formulario limpio de Iniciar Sesión / Crear Cuenta con Supabase */}
-        <div className="flex flex-col justify-center rounded-2xl border border-[#27272A] bg-[#141519] p-6 sm:p-8 lg:p-10 shadow-2xl shadow-black/60">
-          <div className="mb-5 flex items-center gap-2.5">
+      {/* Brillo ambiental sutil estilo Tenkai Vault sin recuadros */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-12 mx-auto h-72 max-w-2xl rounded-full bg-[#7C3AED]/12 blur-[110px]"
+      />
+
+      <div className="relative grid w-full grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,430px)_1fr] lg:gap-16">
+        {/* Columna Izquierda: Acceso directo y limpio sobre el lienzo oscuro */}
+        <motion.div
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full"
+        >
+          <div className="mb-6 flex items-center gap-2.5">
             {CUSTOM_LOGO_URL.trim() !== '' && (
               <img
                 src={CUSTOM_LOGO_URL}
@@ -154,59 +181,81 @@ export function AuthPage({
                 className="h-8 w-auto shrink-0 object-contain rounded-none"
               />
             )}
-            <span className="font-display text-lg font-extrabold text-white">
+            <span className="font-display text-lg font-extrabold tracking-tight text-white">
               Tenkai <span className="text-[#9333EA]">Radar</span>
             </span>
           </div>
 
           <h1
             id="auth-page-heading"
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white"
+            className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white"
           >
-            {mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
+            {mode === 'login' ? 'Bienvenido de vuelta' : 'Crea tu cuenta'}
           </h1>
+          <p className="mt-2 text-xs sm:text-sm text-zinc-400">
+            {mode === 'login'
+              ? 'Accede a tu seguimiento de estrenos, valoraciones y encuestas.'
+              : 'Regístrate gratis y sincroniza tu radar anime en cualquier dispositivo.'}
+          </p>
 
           {contextMessage && (
-            <p className="mt-3 rounded-xl border border-[#9333EA]/40 bg-[#9333EA]/10 px-3.5 py-2.5 text-xs sm:text-sm text-purple-200">
+            <p className="mt-4 rounded-xl bg-[#9333EA]/12 px-3.5 py-2.5 text-xs sm:text-sm text-purple-200">
               {contextMessage}
             </p>
           )}
 
-          {/* Alternador Iniciar sesión / Registrarse */}
-          <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-[#27272A] bg-[#08080A] p-1">
+          {/* Selector minimalista con línea inferior */}
+          <div
+            role="tablist"
+            aria-label="Modo de acceso"
+            className="mt-6 flex items-center gap-6 border-b border-white/[0.08]"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
               onClick={() => {
                 setMode('login');
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`min-h-[42px] rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
-                mode === 'login'
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'text-zinc-400 hover:text-white'
+              className={`relative pb-3 text-sm font-semibold transition-colors ${
+                mode === 'login' ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
               Iniciar sesión
+              {mode === 'login' && (
+                <motion.span
+                  layoutId="auth-mode-indicator"
+                  className="absolute inset-x-0 bottom-[-1px] h-[2px] bg-[#9333EA]"
+                />
+              )}
             </button>
+
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
               onClick={() => {
                 setMode('register');
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`min-h-[42px] rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
-                mode === 'register'
-                  ? 'bg-[#7C3AED] text-white'
-                  : 'text-zinc-400 hover:text-white'
+              className={`relative pb-3 text-sm font-semibold transition-colors ${
+                mode === 'register' ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
               Registrarse
+              {mode === 'register' && (
+                <motion.span
+                  layoutId="auth-mode-indicator"
+                  className="absolute inset-x-0 bottom-[-1px] h-[2px] bg-[#9333EA]"
+                />
+              )}
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
               <label
                 htmlFor="auth-page-email"
@@ -214,7 +263,7 @@ export function AuthPage({
               >
                 Correo electrónico
               </label>
-              <div className="flex items-center gap-2.5 rounded-xl border border-[#27272A] bg-[#08080A] px-3.5 focus-within:border-[#9333EA]">
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#121319] px-3.5 transition-colors focus-within:border-[#9333EA] focus-within:bg-[#16171F]">
                 <Mail className="h-4 w-4 shrink-0 text-zinc-500" />
                 <input
                   id="auth-page-email"
@@ -224,7 +273,7 @@ export function AuthPage({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="tu@correo.com"
-                  className="min-h-[46px] w-full bg-transparent text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                  className="min-h-[48px] w-full bg-transparent text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -236,7 +285,7 @@ export function AuthPage({
               >
                 Contraseña
               </label>
-              <div className="flex items-center gap-2.5 rounded-xl border border-[#27272A] bg-[#08080A] px-3.5 focus-within:border-[#9333EA]">
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-[#121319] px-3.5 transition-colors focus-within:border-[#9333EA] focus-within:bg-[#16171F]">
                 <Lock className="h-4 w-4 shrink-0 text-zinc-500" />
                 <input
                   id="auth-page-password"
@@ -247,20 +296,20 @@ export function AuthPage({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Mínimo 6 caracteres"
-                  className="min-h-[46px] w-full bg-transparent text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                  className="min-h-[48px] w-full bg-transparent text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
                 />
               </div>
             </div>
 
             {errorMsg && (
-              <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+              <div className="flex items-start gap-2 rounded-xl bg-rose-500/12 p-3 text-xs text-rose-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
             {successMsg && (
-              <div className="flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+              <div className="flex items-start gap-2 rounded-xl bg-emerald-500/12 p-3 text-xs text-emerald-200">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                 <span>{successMsg}</span>
               </div>
@@ -269,24 +318,24 @@ export function AuthPage({
             <button
               type="submit"
               disabled={loading}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA] disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-5 text-sm font-semibold text-white shadow-lg shadow-[#7C3AED]/20 transition-colors hover:bg-[#9333EA] disabled:opacity-60"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{mode === 'login' ? 'Entrar a Tenkai Radar' : 'Crear mi cuenta'}</span>
             </button>
           </form>
 
-          <div className="my-5 flex items-center gap-3">
-            <div className="h-px flex-1 bg-[#27272A]" />
+          <div className="my-6 flex items-center gap-3">
+            <div className="h-px flex-1 bg-white/[0.08]" />
             <span className="text-[11px] font-medium text-zinc-500">o continúa con</span>
-            <div className="h-px flex-1 bg-[#27272A]" />
+            <div className="h-px flex-1 bg-white/[0.08]" />
           </div>
 
           <button
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#27272A] bg-[#08080A] px-4 text-sm font-semibold text-white transition-colors hover:border-zinc-500 hover:bg-[#1b1d24] disabled:opacity-60"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl border border-white/[0.09] bg-white/[0.03] px-4 text-sm font-semibold text-white transition-colors hover:border-white/[0.18] hover:bg-white/[0.07] disabled:opacity-60"
           >
             <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
               <path
@@ -296,10 +345,26 @@ export function AuthPage({
             </svg>
             <span>Continuar con Google</span>
           </button>
-        </div>
 
-        {/* Columna Derecha: Bloque motivacional oscuro estilo Tenkai Vault */}
-        <div className="flex flex-col justify-center rounded-2xl border border-[#27272A] bg-[#141519]/70 p-6 sm:p-8 lg:p-10">
+          {/* Acceso directo a Cuenta de Demostración */}
+          <div className="mt-5 space-y-2.5 border-t border-white/[0.08] pt-5">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => onDemoLogin(startDemoSession())}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#9333EA]/50 bg-[#7C3AED]/12 px-4 text-sm font-semibold text-[#E9D5FF] transition-colors hover:border-[#9333EA] hover:bg-[#7C3AED]/25 hover:text-white disabled:opacity-60"
+            >
+              <Sparkles className="h-4 w-4 shrink-0 text-[#C084FC]" />
+              <span>Entrar con cuenta de demostración</span>
+            </button>
+            <p className="text-center font-mono text-[11px] text-zinc-500">
+              Demo: {DEMO_CREDENTIALS.email} · {DEMO_CREDENTIALS.password}
+            </p>
+          </div>
+        </motion.div>
+
+        {/* Columna Derecha: Ventajas abiertas sin recuadros y animadas al cargar */}
+        <div className="border-t border-white/[0.08] pt-10 lg:border-t-0 lg:border-l lg:border-white/[0.08] lg:pt-0 lg:pl-14">
           <LoginBenefitsBlock variant="modal" />
         </div>
       </div>
