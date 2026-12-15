@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -10,12 +11,24 @@ import {
   Sparkles,
   Tv,
 } from 'lucide-react';
-import { AnimeNewsItem, AnimeSeries } from '../types/series';
+import { AnimeNewsItem, AnimeSeries, StreamingPlatform } from '../types/series';
 import { SeriesCard } from './SeriesCard';
+
+const AVAILABLE_PLATFORMS: StreamingPlatform[] = [
+  'Crunchyroll',
+  'Netflix',
+  'Prime Video',
+  'Disney+',
+  'Max',
+  'HIDIVE',
+  'Hulu',
+];
 
 interface HomeExploreShelfProps {
   allPool: AnimeSeries[];
   nowMs: number;
+  subscribedPlatforms: StreamingPlatform[];
+  onToggleSubscribedPlatform: (platform: StreamingPlatform) => void;
   isInWatchlist: (series: AnimeSeries) => boolean;
   getUserRating: (series: AnimeSeries) => number | null;
   onToggleWatchlist: (series: AnimeSeries) => void;
@@ -26,6 +39,7 @@ interface HomeExploreShelfProps {
 
 type ExploreTabId =
   | 'tendencias'
+  | 'mis-plataformas'
   | 'en-emision'
   | 'crunchyroll'
   | 'netflix'
@@ -39,6 +53,11 @@ const EXPLORE_TABS: { id: ExploreTabId; label: string; subtitle: string }[] = [
     id: 'tendencias',
     label: 'Tendencias',
     subtitle: 'Lo más buscado y mejor valorado hoy en Tenkai Radar',
+  },
+  {
+    id: 'mis-plataformas',
+    label: 'Mis Plataformas',
+    subtitle: 'Filtra solo por los servicios de streaming a los que ya estás suscrito',
   },
   {
     id: 'en-emision',
@@ -85,6 +104,8 @@ function matchesGenres(series: AnimeSeries, needles: string[]): boolean {
 export function HomeExploreShelf({
   allPool,
   nowMs,
+  subscribedPlatforms,
+  onToggleSubscribedPlatform,
   isInWatchlist,
   getUserRating,
   onToggleWatchlist,
@@ -105,6 +126,14 @@ export function HomeExploreShelf({
         list = [...allPool].sort(
           (a, b) => b.hypeScore * 0.4 + b.malScore * 6 - (a.hypeScore * 0.4 + a.malScore * 6)
         );
+        break;
+      case 'mis-plataformas':
+        list =
+          subscribedPlatforms.length === 0
+            ? allPool
+            : allPool.filter((s) =>
+                s.platforms?.some((p) => subscribedPlatforms.includes(p))
+              );
         break;
       case 'en-emision':
         list = allPool.filter((s) => s.status === 'RELEASING');
@@ -145,7 +174,7 @@ export function HomeExploreShelf({
     }
 
     return list.slice(0, 18);
-  }, [allPool, activeTab]);
+  }, [allPool, activeTab, subscribedPlatforms]);
 
   const scrollTrack = (direction: 'left' | 'right') => {
     if (!trackRef.current) return;
@@ -253,10 +282,37 @@ export function HomeExploreShelf({
         })}
       </div>
 
+      {/* Selector de plataformas suscritas cuando el usuario elige 'Mis Plataformas' */}
+      {activeTab === 'mis-plataformas' && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-[#27272A] bg-[#141519] p-3">
+          <span className="text-xs font-semibold text-zinc-400 mr-1">
+            Tus plataformas:
+          </span>
+          {AVAILABLE_PLATFORMS.map((platform) => {
+            const active = subscribedPlatforms.includes(platform);
+            return (
+              <button
+                key={platform}
+                type="button"
+                onClick={() => onToggleSubscribedPlatform(platform)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#9333EA] bg-[#7C3AED] text-white'
+                    : 'border-[#27272A] bg-[#08080A] text-zinc-300 hover:border-zinc-700 hover:text-white'
+                }`}
+              >
+                {active && <Check className="h-3 w-3" />}
+                <span>{platform}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Carrusel dinámico del filtro activo */}
       <div
         ref={trackRef}
-        className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+        className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pt-2.5 pb-5 snap-x snap-mandatory"
       >
         {filteredItems.map((series) => (
           <SeriesCard
@@ -441,7 +497,7 @@ export function HomeMangaFillerShelf({
       ) : (
         <div
           ref={trackRef}
-          className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+          className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pt-2.5 pb-5 snap-x snap-mandatory"
         >
           {items.map((series) => (
             <SeriesCard
@@ -535,7 +591,7 @@ export function HomeNewsStrip({
               href={item.link}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex gap-3.5 overflow-hidden rounded-xl border border-[#27272A] bg-[#141519] p-3.5 transition-colors hover:border-[#9333EA]/70 hover:bg-[#1a1b22]"
+              className="group flex gap-3.5 overflow-hidden rounded-xl border border-[#27272A] bg-[#141519] p-3.5 transition-[transform,border-color,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-[#9333EA]/70 hover:bg-[#1a1b22] hover:shadow-[0_18px_34px_-16px_rgba(124,58,237,0.4)]"
             >
               <div className="h-24 w-20 shrink-0 overflow-hidden rounded-lg bg-[#23252B]">
                 {item.thumbnail ? (
@@ -543,7 +599,7 @@ export function HomeNewsStrip({
                     src={item.thumbnail}
                     alt={item.title}
                     loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="h-full w-full object-cover will-change-transform transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.08]"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#23252B] to-[#141519] text-[#9333EA]">

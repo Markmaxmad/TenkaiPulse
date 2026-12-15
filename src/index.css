@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -14,9 +16,140 @@
     scroll-behavior: smooth;
   }
 
+  html.light {
+    background-color: #f4f5f8;
+    color: #0f172a;
+  }
+
+  html.light body {
+    background-color: #f4f5f8 !important;
+    color: #0f172a !important;
+  }
+
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
   }
+}
+
+/* ==========================================================================
+   Modo Claro (Light Theme) — Mantiene identidad Tenkai Purple con alto contraste
+   y preserva el hero cinematográfico y portadas sobre foto oscura.
+   ========================================================================== */
+html.light header {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+html.light .bg-\[\#08080A\],
+html.light .bg-\[\#08080A\]\/95,
+html.light .bg-\[\#08080A\]\/90,
+html.light .bg-\[\#08080A\]\/80,
+html.light .bg-\[\#08080A\]\/75,
+html.light .bg-\[\#0D0D11\],
+html.light .bg-\[\#0F0F13\] {
+  background-color: #f4f5f8 !important;
+}
+
+html.light .bg-\[\#141519\],
+html.light .bg-\[\#141519\]\/90,
+html.light .bg-\[\#141519\]\/80,
+html.light .bg-\[\#141519\]\/70,
+html.light .bg-\[\#13141A\],
+html.light .bg-\[\#121216\],
+html.light .bg-\[\#121319\],
+html.light .bg-\[\#111217\],
+html.light .bg-\[\#111217\]\/95,
+html.light .bg-\[\#16171F\],
+html.light .bg-\[\#171820\],
+html.light .bg-\[\#171821\],
+html.light .bg-\[\#191822\],
+html.light .bg-\[\#1C1629\],
+html.light .bg-\[\#0E0F14\],
+html.light .bg-zinc-900,
+html.light .bg-zinc-950 {
+  background-color: #ffffff !important;
+}
+
+html.light .bg-\[\#23252B\],
+html.light .bg-\[\#23252B\]\/70,
+html.light .bg-zinc-800,
+html.light .bg-zinc-800\/60,
+html.light .bg-zinc-800\/70,
+html.light .bg-zinc-800\/80,
+html.light .bg-zinc-900\/70,
+html.light .bg-zinc-900\/80 {
+  background-color: #eef1f6 !important;
+}
+
+html.light .border-\[\#27272A\],
+html.light .border-zinc-800,
+html.light .border-zinc-800\/90,
+html.light .border-zinc-800\/80,
+html.light .border-zinc-700,
+html.light .border-zinc-700\/80,
+html.light .border-white\/\[0\.07\],
+html.light .border-white\/\[0\.08\],
+html.light .border-white\/10 {
+  border-color: #dce1ea !important;
+}
+
+html.light .text-zinc-100,
+html.light .text-zinc-200 {
+  color: #0f172a !important;
+}
+
+html.light .text-zinc-300 {
+  color: #1e293b !important;
+}
+
+html.light .text-zinc-400 {
+  color: #475569 !important;
+}
+
+html.light .text-zinc-500 {
+  color: #64748b !important;
+}
+
+html.light .text-white:not(
+  [class*="bg-[#7C3AED]"] *,
+  [class*="bg-[#9333EA]"] *,
+  [class*="bg-[#7C3AED]"],
+  [class*="bg-[#9333EA]"],
+  [class*="bg-emerald-"],
+  [class*="bg-rose-"],
+  [class*="bg-amber-"],
+  [class*="bg-cyan-"],
+  [class*="bg-sky-"],
+  [class*="bg-black"],
+  [class*="bg-gradient-"],
+  section[aria-label*="Mural panorámico"] *,
+  [class*="aspect-[2/3]"] *,
+  [class*="aspect-video"] *
+) {
+  color: #0f172a !important;
+}
+
+/* Mantener contraste oscuro cinematográfico dentro del Mural Hero */
+html.light section[aria-label*="Mural panorámico"] .bg-\[\#08080A\],
+html.light section[aria-label*="Mural panorámico"] .bg-\[\#141519\] {
+  background-color: #08080a !important;
+}
+
+html.light section[aria-label*="Mural panorámico"] .text-zinc-100,
+html.light section[aria-label*="Mural panorámico"] .text-zinc-200,
+html.light section[aria-label*="Mural panorámico"] .text-zinc-300 {
+  color: #e4e4e7 !important;
+}
+
+html.light section[aria-label*="Mural panorámico"] .text-white {
+  color: #ffffff !important;
+}
+
+html.light input,
+html.light textarea,
+html.light select {
+  color: #0f172a;
 }
 
 .tabular-nums {
@@ -122,4 +255,3 @@
 .animate-radar-ring-slow {
   animation: radar-ring 2s cubic-bezier(0.16, 1, 0.3, 1) 1.4s infinite;
 }
-

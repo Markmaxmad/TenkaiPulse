@@ -6,6 +6,8 @@ import { CoverImage } from './CoverImage';
 
 export interface ImminentReleaseAlert {
   key: string;
+  kind?: 'imminent' | 'new-episode' | 'sequel';
+  customTitle?: string;
   series: AnimeSeries;
   episode: number;
   airingAt: number;
@@ -104,8 +106,11 @@ export function ReleaseAlertsFloating({
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#C084FC]">
                     <BellRing className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">
-                      Estreno en menos de 10 min
-                      {alert.isInWatchlist ? ' · En Mi Lista' : ''}
+                      {alert.kind === 'new-episode'
+                        ? 'Nuevo episodio disponible'
+                        : alert.kind === 'sequel'
+                        ? '¡Secuela confirmada!'
+                        : `Estreno en menos de 10 min${alert.isInWatchlist ? ' · En Mi Lista' : ''}`}
                     </span>
                   </div>
 
@@ -120,22 +125,32 @@ export function ReleaseAlertsFloating({
                   </button>
 
                   <div className="mt-1 flex items-center justify-between gap-2">
-                    <p className="text-xs text-zinc-300 tabular-nums">
-                      Ep. {alert.episode} ·{' '}
-                      <span className="font-mono font-bold text-emerald-400">
-                        {formatMinSec(alert.remainingSec)}
-                      </span>{' '}
-                      <span className="text-zinc-500">
-                        ({formatLocalTimeOnly(alert.airingAt)})
-                      </span>
-                    </p>
+                    {alert.kind === 'new-episode' ? (
+                      <p className="text-xs text-emerald-300 font-semibold">
+                        Ya salió el Ep. {alert.episode}
+                      </p>
+                    ) : alert.kind === 'sequel' ? (
+                      <p className="text-xs text-emerald-300 truncate">
+                        {alert.customTitle || 'Nueva temporada anunciada'}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-zinc-300 tabular-nums">
+                        Ep. {alert.episode} ·{' '}
+                        <span className="font-mono font-bold text-emerald-400">
+                          {formatMinSec(alert.remainingSec)}
+                        </span>{' '}
+                        <span className="text-zinc-500">
+                          ({formatLocalTimeOnly(alert.airingAt)})
+                        </span>
+                      </p>
+                    )}
 
                     <button
                       type="button"
                       onClick={() => onOpenSeries(alert.series)}
                       className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-[#7C3AED] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#9333EA] whitespace-nowrap"
                     >
-                      <span>Ver ficha</span>
+                      <span>Abrir</span>
                       <ChevronRight className="h-3 w-3" />
                     </button>
                   </div>

@@ -8,6 +8,7 @@ interface CoverImageProps {
   formatLabel?: string;
   eager?: boolean;
   className?: string;
+  imgClassName?: string;
 }
 
 export function CoverImage({
@@ -17,6 +18,7 @@ export function CoverImage({
   formatLabel = 'Manga',
   eager = false,
   className = '',
+  imgClassName = '',
 }: CoverImageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
@@ -91,9 +93,9 @@ export function CoverImage({
           onError={() => {
             if (src) setErroredSrc(src);
           }}
-          className={`relative z-10 h-full w-full object-cover transition-opacity duration-200 ${
+          className={`relative z-10 h-full w-full object-cover will-change-transform transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isLoaded ? 'opacity-100' : 'opacity-0'
-          }`}
+          } ${imgClassName}`}
         />
       )}
     </div>

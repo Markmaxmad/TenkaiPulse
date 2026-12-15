@@ -1,11 +1,15 @@
-import { ArrowLeft, ExternalLink, Loader2, Newspaper } from 'lucide-react';
+import { ArrowLeft, CalendarClock, ExternalLink, Loader2, Megaphone, Newspaper, Rss } from 'lucide-react';
 import { AnimeNewsItem, AnimeSeries } from '../types/series';
+import { downloadWeeklyRssXml } from '../utils/calendarAndShare';
 import { SeriesCard } from './SeriesCard';
 
 interface NewsSectionViewProps {
   news: AnimeNewsItem[];
   loadingNews: boolean;
   recentReleases: AnimeSeries[];
+  nextSeasonItems?: AnimeSeries[];
+  nextSeasonLabel?: string;
+  recentAnnouncements?: AnimeSeries[];
   nowMs: number;
   onSelectSeries: (series: AnimeSeries) => void;
   onBackHome: () => void;
@@ -15,6 +19,9 @@ export function NewsSectionView({
   news,
   loadingNews,
   recentReleases,
+  nextSeasonItems = [],
+  nextSeasonLabel = 'Próxima temporada',
+  recentAnnouncements = [],
   nowMs,
   onSelectSeries,
   onBackHome,
@@ -25,19 +32,76 @@ export function NewsSectionView({
         <div className="flex items-center gap-2.5">
           <Newspaper className="h-5 w-5 text-[#9333EA]" />
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white">
-            Novedades y Noticias del Día
+            Radar de Novedades y Noticias
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#121216] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Volver al Inicio</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => downloadWeeklyRssXml([], recentReleases)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#121216] px-3.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-amber-400/60 hover:text-amber-300"
+          >
+            <Rss className="h-3.5 w-3.5 text-amber-400" />
+            <span>Feed RSS Estrenos</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#121216] px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Volver al Inicio</span>
+          </button>
+        </div>
       </div>
+
+      {/* Próxima temporada */}
+      {nextSeasonItems.length > 0 && (
+        <div>
+          <div className="mb-4 flex items-center gap-2">
+            <CalendarClock className="h-5 w-5 text-[#C084FC]" />
+            <h2 className="font-display text-lg font-bold text-white">
+              Próxima Temporada · {nextSeasonLabel}
+            </h2>
+          </div>
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+            {nextSeasonItems.slice(0, 12).map((series) => (
+              <SeriesCard
+                key={`next-${series.id}`}
+                series={series}
+                nowMs={nowMs}
+                variant="grid"
+                onOpenDetail={onSelectSeries}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Anuncios recientes */}
+      {recentAnnouncements.length > 0 && (
+        <div>
+          <div className="mb-4 flex items-center gap-2">
+            <Megaphone className="h-5 w-5 text-amber-400" />
+            <h2 className="font-display text-lg font-bold text-white">
+              Anuncios Recientes (Secuelas, Películas y Nuevas Adaptaciones)
+            </h2>
+          </div>
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+            {recentAnnouncements.slice(0, 12).map((series) => (
+              <SeriesCard
+                key={`ann-${series.id}`}
+                series={series}
+                nowMs={nowMs}
+                variant="grid"
+                onOpenDetail={onSelectSeries}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Noticias reales RSS */}
       <div>

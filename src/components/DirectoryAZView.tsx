@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Filter,
+  LayoutGrid,
+  List,
   ListOrdered,
-  Loader2,
   Search,
   Sparkles,
   X,
@@ -11,6 +12,7 @@ import {
 import { fetchAnimeDirectoryAZ } from '../services/anilistApi';
 import { AnimeSeries, NavFilterMode } from '../types/series';
 import { SeriesCard } from './SeriesCard';
+import { SeriesCardSkeleton } from './SeriesCardSkeleton';
 
 interface DirectoryAZViewProps {
   baseCatalog: AnimeSeries[];
@@ -33,6 +35,7 @@ const CATALOG_TABS: { mode: NavFilterMode; label: string }[] = [
 ];
 
 type DirectorySort = 'alpha' | 'score' | 'hype';
+type ViewLayout = 'grid' | 'list';
 
 export function DirectoryAZView({
   baseCatalog,
@@ -49,6 +52,7 @@ export function DirectoryAZView({
   const [localQuery, setLocalQuery] = useState('');
   const [onlyFillerFree, setOnlyFillerFree] = useState(false);
   const [sortOrder, setSortOrder] = useState<DirectorySort>('alpha');
+  const [viewLayout, setViewLayout] = useState<ViewLayout>('grid');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -176,7 +180,7 @@ export function DirectoryAZView({
         })}
       </div>
 
-      {/* Panel cómodo de controles A-Z + filtro + orden */}
+      {/* Panel cómodo de controles A-Z + filtro + orden + vista */}
       <div className="mb-6 space-y-3 rounded-2xl border border-[#27272A] bg-[#111217] p-3.5">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="relative flex-1 min-w-[210px] sm:max-w-xs">
@@ -234,6 +238,35 @@ export function DirectoryAZView({
                 </option>
               </select>
             </label>
+
+            <div
+              role="group"
+              aria-label="Cambiar modo de vista"
+              className="inline-flex h-10 items-center rounded-xl border border-[#27272A] bg-[#08080A] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setViewLayout('grid')}
+                aria-label="Vista cuadrícula"
+                title="Cuadrícula"
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                  viewLayout === 'grid' ? 'bg-[#7C3AED] text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewLayout('list')}
+                aria-label="Vista lista compacta"
+                title="Lista compacta"
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                  viewLayout === 'list' ? 'bg-[#7C3AED] text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <List className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -260,10 +293,7 @@ export function DirectoryAZView({
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2.5 py-16 text-zinc-400">
-          <Loader2 className="h-5 w-5 animate-spin text-[#9333EA]" />
-          <span className="text-sm">Consultando directorio en AniList...</span>
-        </div>
+        <SeriesCardSkeleton variant={viewLayout} count={viewLayout === 'list' ? 6 : 12} />
       ) : visibleItems.length === 0 ? (
         <div className="rounded-2xl border border-[#27272A] bg-[#141519] p-8 text-center">
           <p className="text-sm text-zinc-300">
@@ -283,8 +313,24 @@ export function DirectoryAZView({
             </button>
           )}
         </div>
+      ) : viewLayout === 'list' ? (
+        <div className="space-y-2.5">
+          {visibleItems.map((series) => (
+            <SeriesCard
+              key={series.id}
+              series={series}
+              nowMs={nowMs}
+              variant="list"
+              showCountdown={series.status === 'RELEASING'}
+              isInWatchlist={isInWatchlist(series)}
+              userRating={getUserRating(series)}
+              onToggleWatchlist={onToggleWatchlist}
+              onOpenDetail={onSelectSeries}
+            />
+          ))}
+        </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 sm:gap-5">
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 lg:gap-5 xl:grid-cols-6">
           {visibleItems.map((series) => (
             <SeriesCard
               key={series.id}

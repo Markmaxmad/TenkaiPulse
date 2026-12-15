@@ -179,26 +179,14 @@ export function Footer({
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs sm:text-sm text-zinc-400">
               <button
                 type="button"
-                onClick={() => {
-                  if (!user) {
-                    onOpenAuth('login');
-                  } else {
-                    navigateAndScroll('mi-lista');
-                  }
-                }}
+                onClick={() => navigateAndScroll('mi-lista')}
                 className="transition-colors hover:text-white"
               >
                 Mi Lista de Seguimiento
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (!user) {
-                    onOpenAuth('login');
-                  } else {
-                    navigateAndScroll('mis-valoraciones');
-                  }
-                }}
+                onClick={() => navigateAndScroll('mis-valoraciones')}
                 className="transition-colors hover:text-white"
               >
                 Mis Valoraciones
@@ -210,6 +198,14 @@ export function Footer({
               >
                 Contribuye a Tenkai Radar
               </button>
+              <a
+                href="./feed.xml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-amber-300"
+              >
+                Feed RSS
+              </a>
             </div>
 
             {/* Enlaces legales discretos */}

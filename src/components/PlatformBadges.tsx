@@ -1,8 +1,9 @@
-import { Loader2, Tv } from 'lucide-react';
-import { StreamingPlatform } from '../types/series';
+import { ExternalLink, Loader2, Tv } from 'lucide-react';
+import { ExternalStreamingLink, StreamingPlatform } from '../types/series';
 
 interface PlatformBadgesProps {
   platforms: StreamingPlatform[];
+  externalLinks?: ExternalStreamingLink[];
   loading?: boolean;
   titleLabel?: string;
   seasonsSummary?: string;
@@ -93,11 +94,17 @@ function PlatformLogo({
 
 export function PlatformBadges({
   platforms,
+  externalLinks = [],
   loading = false,
   titleLabel = 'TRANSMISIÓN',
   seasonsSummary,
   variant = 'card',
 }: PlatformBadgesProps) {
+  const findUrlForPlatform = (platform: StreamingPlatform): string | undefined => {
+    const match = externalLinks.find((l) => l.platform === platform);
+    return match?.url;
+  };
+
   if (variant === 'inline') {
     return (
       <div className="flex min-w-0 items-start gap-2 lg:shrink-0 lg:items-center lg:justify-end">
@@ -109,15 +116,34 @@ export function PlatformBadges({
           {loading && <Loader2 className="h-3 w-3 animate-spin text-[#9333EA] shrink-0" />}
 
           {platforms.length > 0 ? (
-            platforms.map((platform) => (
-              <div
-                key={platform}
-                className="inline-flex h-6 shrink-0 select-none items-center gap-1 rounded-md border border-white/10 bg-[#141519] px-2 text-[10px] sm:text-[11px] font-semibold leading-none text-zinc-100 whitespace-nowrap"
-              >
-                <PlatformLogo platform={platform} className="h-3 w-3 lg:h-3.5 lg:w-3.5 shrink-0" />
-                <span>{platform}</span>
-              </div>
-            ))
+            platforms.map((platform) => {
+              const url = findUrlForPlatform(platform);
+              if (url) {
+                return (
+                  <a
+                    key={platform}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Ver en ${platform}`}
+                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-white/15 bg-[#141519] px-2 text-[10px] sm:text-[11px] font-semibold leading-none text-zinc-100 transition-colors hover:border-[#9333EA] hover:bg-[#1e1b29] hover:text-white whitespace-nowrap"
+                  >
+                    <PlatformLogo platform={platform} className="h-3 w-3 lg:h-3.5 lg:w-3.5 shrink-0" />
+                    <span>{platform}</span>
+                    <ExternalLink className="h-2.5 w-2.5 text-[#C084FC] opacity-80" />
+                  </a>
+                );
+              }
+              return (
+                <div
+                  key={platform}
+                  className="inline-flex h-6 shrink-0 select-none items-center gap-1 rounded-md border border-white/10 bg-[#141519] px-2 text-[10px] sm:text-[11px] font-semibold leading-none text-zinc-100 whitespace-nowrap"
+                >
+                  <PlatformLogo platform={platform} className="h-3 w-3 lg:h-3.5 lg:w-3.5 shrink-0" />
+                  <span>{platform}</span>
+                </div>
+              );
+            })
           ) : loading ? (
             <span className="inline-flex h-6 shrink-0 items-center text-[10px] sm:text-[11px] text-zinc-400 whitespace-nowrap">
               Detectando...
@@ -151,15 +177,33 @@ export function PlatformBadges({
 
       {platforms.length > 0 ? (
         <div className="flex flex-wrap gap-2">
-          {platforms.map((platform) => (
-            <div
-              key={platform}
-              className="inline-flex select-none items-center gap-2 rounded-lg border border-white/[0.08] bg-[#08080A] px-3 py-2 text-xs font-semibold text-zinc-100"
-            >
-              <PlatformLogo platform={platform} />
-              <span>{platform}</span>
-            </div>
-          ))}
+          {platforms.map((platform) => {
+            const url = findUrlForPlatform(platform);
+            if (url) {
+              return (
+                <a
+                  key={platform}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#08080A] px-3 py-2 text-xs font-semibold text-zinc-100 transition-colors hover:border-[#9333EA] hover:text-white"
+                >
+                  <PlatformLogo platform={platform} />
+                  <span>{platform}</span>
+                  <ExternalLink className="h-3 w-3 text-[#C084FC]" />
+                </a>
+              );
+            }
+            return (
+              <div
+                key={platform}
+                className="inline-flex select-none items-center gap-2 rounded-lg border border-white/[0.08] bg-[#08080A] px-3 py-2 text-xs font-semibold text-zinc-100"
+              >
+                <PlatformLogo platform={platform} />
+                <span>{platform}</span>
+              </div>
+            );
+          })}
         </div>
       ) : loading ? (
         <div className="inline-flex select-none items-center gap-2 rounded-lg border border-white/[0.06] bg-[#08080A] px-3 py-2 text-xs text-zinc-400">

@@ -5,11 +5,64 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tenkai Radar — Radar de Estrenos y Guías Manga</title>
     <link rel="icon" type="image/png" href="./assets/aistudio/logo_Tenkai_Radar_0e83e60c.png" />
-    <meta name="description" content="Radar de estrenos de anime en tiempo real y guías de lectura manga sin spoilers ni relleno." />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="alternate" type="application/rss+xml" title="Tenkai Radar — Estrenos de Anime RSS" href="./feed.xml" />
+    <meta name="theme-color" content="#08080A" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tenkai Radar" />
+    <meta
+      name="description"
+      content="Radar de estrenos de anime en tiempo real, calendario semanal y guías de lectura manga sin spoilers ni relleno."
+    />
+    <meta property="og:site_name" content="Tenkai Radar" />
+    <meta property="og:locale" content="es_ES" />
     <meta property="og:title" content="Tenkai Radar — Radar de Estrenos y Guías Manga" />
-    <meta property="og:description" content="Radar de estrenos de anime en tiempo real y guías de lectura manga sin spoilers ni relleno." />
+    <meta
+      property="og:description"
+      content="Radar de estrenos de anime en tiempo real, calendario semanal y guías de lectura manga sin spoilers ni relleno."
+    />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="./pwa-512x512.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tenkai Radar — Radar de Estrenos y Guías Manga" />
+    <meta
+      name="twitter:description"
+      content="Radar de estrenos de anime en tiempo real, calendario semanal y guías de lectura manga sin spoilers ni relleno."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Tenkai Radar",
+        "applicationCategory": "EntertainmentApplication",
+        "operatingSystem": "All",
+        "inLanguage": "es",
+        "description": "Radar de estrenos de anime en tiempo real, calendario semanal y guías de lectura manga sin spoilers ni relleno.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('tenkai_theme_pref_v1') || 'dark';
+          var isLight =
+            pref === 'light' ||
+            (pref === 'auto' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: light)').matches);
+          var root = document.documentElement;
+          root.classList.remove('dark', 'light');
+          root.classList.add(isLight ? 'light' : 'dark');
+          root.style.colorScheme = isLight ? 'light' : 'dark';
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,4 +76,3 @@
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
-

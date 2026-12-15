@@ -99,7 +99,7 @@ export function CarouselRow({
         {/* Carrusel horizontal deslizable táctil */}
         <div
           ref={trackRef}
-          className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pb-2 snap-x snap-mandatory"
+          className="scrollbar-none flex gap-3.5 sm:gap-4 overflow-x-auto pt-2.5 pb-5 snap-x snap-mandatory"
         >
           {items.map((series, idx) => (
             <SeriesCard

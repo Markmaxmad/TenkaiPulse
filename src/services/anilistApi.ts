@@ -6,9 +6,12 @@ import {
   AnimeSeries,
   AnimeTagItem,
   AnimeTechnicalInfo,
+  ExternalStreamingLink,
+  PersonalTrackerItem,
   SeriesStatus,
   StreamingPlatform,
   ThemeFilter,
+  WatchStatus,
 } from '../types/series';
 import {
   cleanAniListDescription,
@@ -195,12 +198,14 @@ interface RawAniListMedia {
   countryOfOrigin?: string | null;
   isAdult?: boolean | null;
   duration?: number | null;
+  season?: string | null;
   seasonYear?: number | null;
   startDate?: { year?: number | null; month?: number | null; day?: number | null } | null;
   endDate?: { year?: number | null } | null;
   episodes?: number | null;
   averageScore?: number | null;
   popularity?: number | null;
+  trending?: number | null;
   rankings?: Array<{
     rank?: number | null;
     type?: string | null;
@@ -230,6 +235,8 @@ interface RawAniListMedia {
   externalLinks?: Array<{
     site?: string | null;
     type?: string | null;
+    url?: string | null;
+    color?: string | null;
   }>;
   studios?: {
     nodes?: Array<{
@@ -324,9 +331,18 @@ const MEDIA_FRAGMENT = `
   }
   synonyms
   status
+  format
+  season
+  seasonYear
+  startDate {
+    year
+    month
+    day
+  }
   episodes
   averageScore
   popularity
+  trending
   genres
   description(asHtml: false)
   coverImage {
@@ -345,22 +361,17 @@ const MEDIA_FRAGMENT = `
   externalLinks {
     site
     type
+    url
+    color
   }
 `;
 
 const MEDIA_WITH_RELATIONS_FRAGMENT = `
   ${MEDIA_FRAGMENT}
-  format
   source
   countryOfOrigin
   isAdult
   duration
-  seasonYear
-  startDate {
-    year
-    month
-    day
-  }
   endDate {
     year
   }
@@ -462,12 +473,13 @@ function stripHtmlTags(text?: string | null): string {
   return cleanAniListDescription(text);
 }
 
-function readCache<T>(key: string): T | null {
+function readCache<T>(key: string, allowExpired = false): T | null {
   try {
     const raw = localStorage.getItem(`${ANILIST_CACHE_KEY}_${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { ts: number; data: T };
-    if (Date.now() - parsed.ts > CACHE_TTL_MS) return null;
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    if (!allowExpired && !isOffline && Date.now() - parsed.ts > CACHE_TTL_MS) return null;
     return parsed.data;
   } catch {
     return null;
@@ -504,25 +516,53 @@ async function queryAniList<T>(query: string, variables: Record<string, unknown>
   return json.data as T;
 }
 
+function detectKnownPlatform(siteRaw: string): StreamingPlatform | undefined {
+  const site = siteRaw.toLowerCase();
+  if (site.includes('crunchyroll')) return 'Crunchyroll';
+  if (site.includes('netflix')) return 'Netflix';
+  if (site.includes('amazon') || site.includes('prime video')) return 'Prime Video';
+  if (site.includes('disney')) return 'Disney+';
+  if (site === 'max' || site.includes('hbo max')) return 'Max';
+  if (site.includes('hidive')) return 'HIDIVE';
+  if (site.includes('hulu')) return 'Hulu';
+  return undefined;
+}
+
 function mapExternalLinksToPlatforms(
-  links?: Array<{ site?: string | null; type?: string | null }>
+  links?: Array<{ site?: string | null; type?: string | null; url?: string | null; color?: string | null }>
 ): StreamingPlatform[] {
   if (!links || links.length === 0) return [];
   const detected = new Set<StreamingPlatform>();
 
   for (const link of links) {
     if (link.type && link.type !== 'STREAMING') continue;
-    const site = (link.site || '').toLowerCase();
-    if (site.includes('crunchyroll')) detected.add('Crunchyroll');
-    else if (site.includes('netflix')) detected.add('Netflix');
-    else if (site.includes('amazon') || site.includes('prime video')) detected.add('Prime Video');
-    else if (site.includes('disney')) detected.add('Disney+');
-    else if (site === 'max' || site.includes('hbo max')) detected.add('Max');
-    else if (site.includes('hidive')) detected.add('HIDIVE');
-    else if (site.includes('hulu')) detected.add('Hulu');
+    const matched = detectKnownPlatform(link.site || '');
+    if (matched) detected.add(matched);
   }
 
   return Array.from(detected);
+}
+
+function mapExternalStreamingLinks(
+  links?: Array<{ site?: string | null; type?: string | null; url?: string | null; color?: string | null }>
+): ExternalStreamingLink[] {
+  if (!links || links.length === 0) return [];
+  const result: ExternalStreamingLink[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const link of links) {
+    if (link.type !== 'STREAMING' || !link.url || !link.site) continue;
+    if (seenUrls.has(link.url)) continue;
+    seenUrls.add(link.url);
+    result.push({
+      platform: detectKnownPlatform(link.site),
+      site: link.site,
+      url: link.url,
+      color: link.color || undefined,
+    });
+  }
+
+  return result;
 }
 
 function mapRelations(media: RawAniListMedia): AniListRelationItem[] {
@@ -611,6 +651,12 @@ export function mapAniListToSeries(media: RawAniListMedia): AnimeSeries {
       )
     ),
     status,
+    format: media.format || undefined,
+    popularity: media.popularity ?? undefined,
+    trending: media.trending ?? undefined,
+    season: media.season ?? undefined,
+    seasonYear: media.seasonYear ?? undefined,
+    startDate: media.startDate ?? undefined,
     nextAiringEpisode:
       status === 'RELEASING' && media.nextAiringEpisode
         ? {
@@ -623,6 +669,7 @@ export function mapAniListToSeries(media: RawAniListMedia): AnimeSeries {
     demographics: [],
     genres: translateGenresToEs((media.genres || []).slice(0, 3)),
     platforms: mapExternalLinksToPlatforms(media.externalLinks),
+    externalStreamingLinks: mapExternalStreamingLinks(media.externalLinks),
     shortSynopsisSafe: synopsis,
     trailerYoutubeId: spanishTrailer?.youtubeId || aniListTrailerId,
     coverUrl: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
@@ -672,12 +719,21 @@ export async function hydrateCuratedWithAniList(
       const relations = mapRelations(live);
       const mangaRel = relations.find((r) => r.relationType === 'ADAPTATION' && r.type === 'MANGA');
       const livePlatforms = mapExternalLinksToPlatforms(live.externalLinks);
+      const liveExternalLinks = mapExternalStreamingLinks(live.externalLinks);
 
       return {
         ...item,
         aniListId: live.id,
         status: realStatus,
+        format: live.format || item.format,
+        popularity: live.popularity ?? item.popularity,
+        trending: live.trending ?? item.trending,
+        season: live.season ?? item.season,
+        seasonYear: live.seasonYear ?? item.seasonYear,
+        startDate: live.startDate ?? item.startDate,
         platforms: livePlatforms.length > 0 ? livePlatforms : item.platforms,
+        externalStreamingLinks:
+          liveExternalLinks.length > 0 ? liveExternalLinks : item.externalStreamingLinks,
         // Solo asignamos nextAiringEpisode si realmente está RELEASING y AniList nos da un timestamp real
         nextAiringEpisode:
           realStatus === 'RELEASING' && live.nextAiringEpisode
@@ -730,7 +786,8 @@ export async function hydrateCuratedWithAniList(
     writeCache(cacheKey, map);
     return applyMap(map);
   } catch {
-    return curated;
+    const staleMap = readCache<Record<number, RawAniListMedia>>(cacheKey, true);
+    return staleMap ? applyMap(staleMap) : curated;
   }
 }
 
@@ -751,10 +808,16 @@ export async function fetchReleasingAnime(signal?: AbortSignal): Promise<AnimeSe
     }
   `;
 
-  const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
-  const list = data.Page.media || [];
-  writeCache('releasing_now', list);
-  return list.map(mapAniListToSeries);
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
+    const list = data.Page.media || [];
+    writeCache('releasing_now', list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>('releasing_now', true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
 }
 
 /**
@@ -774,10 +837,16 @@ export async function fetchUpcomingAnime(signal?: AbortSignal): Promise<AnimeSer
     }
   `;
 
-  const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
-  const list = data.Page.media || [];
-  writeCache('upcoming_now', list);
-  return list.map(mapAniListToSeries);
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
+    const list = data.Page.media || [];
+    writeCache('upcoming_now', list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>('upcoming_now', true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
 }
 
 /**
@@ -827,22 +896,31 @@ export async function fetchWeeklyAiringSchedule(signal?: AbortSignal): Promise<A
     }
   `;
 
-  const data = await queryAniList<{
-    Page: {
-      airingSchedules: Array<{
-        id: number;
-        airingAt: number;
-        episode: number;
-        media: RawAniListMedia & { isAdult?: boolean };
-      }>;
-    };
-  }>(query, { start: startSec, end: endSec }, signal);
+  try {
+    const data = await queryAniList<{
+      Page: {
+        airingSchedules: Array<{
+          id: number;
+          airingAt: number;
+          episode: number;
+          media: RawAniListMedia & { isAdult?: boolean };
+        }>;
+      };
+    }>(query, { start: startSec, end: endSec }, signal);
 
-  const clean = (data.Page.airingSchedules || []).filter(
-    (s) => s.media && !s.media.genres?.includes('Hentai')
-  );
-  writeCache('weekly_schedule', clean);
-  return mapSchedule(clean);
+    const clean = (data.Page.airingSchedules || []).filter(
+      (s) => s.media && !s.media.genres?.includes('Hentai')
+    );
+    writeCache('weekly_schedule', clean);
+    return mapSchedule(clean);
+  } catch (err) {
+    const stale = readCache<Array<{ id: number; airingAt: number; episode: number; media: RawAniListMedia }>>(
+      'weekly_schedule',
+      true
+    );
+    if (stale) return mapSchedule(stale);
+    throw err;
+  }
 }
 
 /**
@@ -1126,6 +1204,7 @@ export async function fetchFullSeriesDetails(
   relations: AniListRelationItem[];
   mangaCoverUrl?: string;
   platforms: StreamingPlatform[];
+  externalStreamingLinks: ExternalStreamingLink[];
   trailerYoutubeId?: string;
   trailerIsSpanish: boolean;
   trailerChannelName?: string;
@@ -1150,6 +1229,7 @@ export async function fetchFullSeriesDetails(
     const relations = mapRelations(data.Media);
     const mangaAdapt = relations.find((r) => r.relationType === 'ADAPTATION' && r.type === 'MANGA');
     const livePlatforms = mapExternalLinksToPlatforms(data.Media.externalLinks);
+    const liveExternalLinks = mapExternalStreamingLinks(data.Media.externalLinks);
     const liveTrailerId =
       data.Media.trailer?.site === 'youtube' && data.Media.trailer.id
         ? data.Media.trailer.id
@@ -1174,6 +1254,8 @@ export async function fetchFullSeriesDetails(
       relations,
       mangaCoverUrl: mangaAdapt?.coverUrl || series.mangaCoverUrl,
       platforms: livePlatforms.length > 0 ? livePlatforms : series.platforms || [],
+      externalStreamingLinks:
+        liveExternalLinks.length > 0 ? liveExternalLinks : series.externalStreamingLinks || [],
       trailerYoutubeId: resolvedTrailer.youtubeId || series.trailerYoutubeId || liveTrailerId,
       trailerIsSpanish: resolvedTrailer.isSpanishSource,
       trailerChannelName: resolvedTrailer.channelName,
@@ -1190,6 +1272,7 @@ export async function fetchFullSeriesDetails(
       relations: series.relations || [],
       mangaCoverUrl: series.mangaCoverUrl,
       platforms: series.platforms || [],
+      externalStreamingLinks: series.externalStreamingLinks || [],
       trailerYoutubeId: fallbackTrailer.youtubeId || series.trailerYoutubeId,
       trailerIsSpanish: fallbackTrailer.isSpanishSource,
       trailerChannelName: fallbackTrailer.channelName,
@@ -1329,4 +1412,255 @@ export async function fetchCoversByMalIds(
     return {};
   }
 }
+
+export function getNextAnimeSeason(): {
+  season: 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
+  seasonYear: number;
+  labelEs: string;
+} {
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const year = now.getFullYear();
+  if (month <= 3) return { season: 'SPRING', seasonYear: year, labelEs: `Primavera ${year}` };
+  if (month <= 6) return { season: 'SUMMER', seasonYear: year, labelEs: `Verano ${year}` };
+  if (month <= 9) return { season: 'FALL', seasonYear: year, labelEs: `Otoño ${year}` };
+  return { season: 'WINTER', seasonYear: year + 1, labelEs: `Invierno ${year + 1}` };
+}
+
+/**
+ * Tendencias explosivas ahora (TRENDING_DESC en AniList).
+ */
+export async function fetchTrendingExplodingAnime(signal?: AbortSignal): Promise<AnimeSeries[]> {
+  const cached = readCache<RawAniListMedia[]>('trending_exploding');
+  if (cached) return cached.map(mapAniListToSeries);
+
+  const query = `
+    query {
+      Page(page: 1, perPage: 16) {
+        media(type: ANIME, sort: TRENDING_DESC, isAdult: false) {
+          ${MEDIA_FRAGMENT}
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
+    const list = data.Page.media || [];
+    writeCache('trending_exploding', list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>('trending_exploding', true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
+}
+
+/**
+ * Joyas ocultas: buena nota (>= 78/100) pero menor popularidad masiva.
+ */
+export async function fetchHiddenGemsAnime(signal?: AbortSignal): Promise<AnimeSeries[]> {
+  const cached = readCache<RawAniListMedia[]>('hidden_gems');
+  if (cached) return cached.map(mapAniListToSeries);
+
+  const query = `
+    query {
+      Page(page: 1, perPage: 16) {
+        media(
+          type: ANIME
+          averageScore_greater: 78
+          popularity_lesser: 110000
+          popularity_greater: 6000
+          sort: SCORE_DESC
+          isAdult: false
+        ) {
+          ${MEDIA_FRAGMENT}
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
+    const list = data.Page.media || [];
+    writeCache('hidden_gems', list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>('hidden_gems', true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
+}
+
+/**
+ * Próxima temporada con fecha de salida y cuenta regresiva.
+ */
+export async function fetchNextSeasonAnime(signal?: AbortSignal): Promise<AnimeSeries[]> {
+  const { season, seasonYear } = getNextAnimeSeason();
+  const cacheKey = `next_season_${season}_${seasonYear}`;
+  const cached = readCache<RawAniListMedia[]>(cacheKey);
+  if (cached) return cached.map(mapAniListToSeries);
+
+  const query = `
+    query ($season: MediaSeason, $seasonYear: Int) {
+      Page(page: 1, perPage: 18) {
+        media(
+          type: ANIME
+          season: $season
+          seasonYear: $seasonYear
+          sort: POPULARITY_DESC
+          isAdult: false
+        ) {
+          ${MEDIA_FRAGMENT}
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(
+      query,
+      { season, seasonYear },
+      signal
+    );
+    const list = data.Page.media || [];
+    writeCache(cacheKey, list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>(cacheKey, true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
+}
+
+/**
+ * Anuncios recientes: secuelas confirmadas, películas y nuevas adaptaciones.
+ */
+export async function fetchRecentAnnouncementsAnime(signal?: AbortSignal): Promise<AnimeSeries[]> {
+  const cached = readCache<RawAniListMedia[]>('recent_announcements');
+  if (cached) return cached.map(mapAniListToSeries);
+
+  const query = `
+    query {
+      Page(page: 1, perPage: 16) {
+        media(
+          type: ANIME
+          status: NOT_YET_RELEASED
+          popularity_greater: 1500
+          sort: ID_DESC
+          isAdult: false
+        ) {
+          ${MEDIA_FRAGMENT}
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{ Page: { media: RawAniListMedia[] } }>(query, {}, signal);
+    const list = data.Page.media || [];
+    writeCache('recent_announcements', list);
+    return list.map(mapAniListToSeries);
+  } catch (err) {
+    const stale = readCache<RawAniListMedia[]>('recent_announcements', true);
+    if (stale) return stale.map(mapAniListToSeries);
+    throw err;
+  }
+}
+
+/**
+ * Importa la lista pública de anime de un usuario en AniList.
+ */
+export async function fetchAniListUserAnimeList(
+  userName: string,
+  signal?: AbortSignal
+): Promise<PersonalTrackerItem[]> {
+  const cleaned = userName.trim();
+  if (!cleaned) {
+    throw new Error('Escribe un nombre de usuario de AniList válido.');
+  }
+
+  const query = `
+    query ($userName: String) {
+      MediaListCollection(userName: $userName, type: ANIME) {
+        lists {
+          status
+          entries {
+            status
+            score(format: POINT_10)
+            progress
+            updatedAt
+            media {
+              ${MEDIA_FRAGMENT}
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  interface RawListResponse {
+    MediaListCollection: {
+      lists: Array<{
+        status?: string | null;
+        entries: Array<{
+          status?: string | null;
+          score?: number | null;
+          progress?: number | null;
+          updatedAt?: number | null;
+          media?: RawAniListMedia | null;
+        }>;
+      }>;
+    } | null;
+  }
+
+  const data = await queryAniList<RawListResponse>(query, { userName: cleaned }, signal);
+  const lists = data.MediaListCollection?.lists;
+  if (!lists) {
+    throw new Error(`No se encontró una lista pública de AniList para "${cleaned}".`);
+  }
+
+  const statusMap: Record<string, WatchStatus> = {
+    CURRENT: 'watching',
+    REPEATING: 'watching',
+    PLANNING: 'plan',
+    COMPLETED: 'completed',
+    PAUSED: 'plan',
+    DROPPED: 'dropped',
+  };
+
+  const imported: PersonalTrackerItem[] = [];
+  const seenIds = new Set<number>();
+
+  for (const list of lists) {
+    for (const entry of list.entries || []) {
+      if (!entry.media || seenIds.has(entry.media.id)) continue;
+      seenIds.add(entry.media.id);
+      const mappedSeries = mapAniListToSeries(entry.media);
+      const status = statusMap[entry.status || list.status || 'CURRENT'] || 'watching';
+      const totalEp = entry.media.episodes ?? mappedSeries.mangaBridge.totalEpisodes ?? null;
+      imported.push({
+        animeId: mappedSeries.aniListId || mappedSeries.animeMalId,
+        aniListId: mappedSeries.aniListId,
+        animeMalId: mappedSeries.animeMalId,
+        title: mappedSeries.title,
+        coverUrl: mappedSeries.coverUrl,
+        genres: mappedSeries.genres,
+        status,
+        episodesWatched: Math.max(0, entry.progress || 0),
+        totalEpisodes: totalEp,
+        rating:
+          entry.score && entry.score > 0
+            ? Math.min(10, Math.max(1, Math.round(entry.score)))
+            : null,
+        updatedAt: entry.updatedAt
+          ? new Date(entry.updatedAt * 1000).toISOString()
+          : new Date().toISOString(),
+      });
+    }
+  }
+
+  return imported;
+}
+
 

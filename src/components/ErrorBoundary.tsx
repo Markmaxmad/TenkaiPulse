@@ -37,15 +37,27 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </h1>
           </div>
           <p className="mt-2 max-w-md text-sm text-zinc-400">
-            Ocurrió un problema inesperado al cargar la vista. Recarga la página para continuar.
+            Ocurrió un problema inesperado al cargar la vista. Puedes recargar o volver al inicio para continuar.
           </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="mt-5 min-h-[44px] rounded-lg bg-[#7C3AED] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
-          >
-            Recargar página
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = '';
+                window.location.reload();
+              }}
+              className="min-h-[44px] rounded-lg border border-[#27272A] bg-[#141519] px-5 text-sm font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white"
+            >
+              Volver al inicio
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-[44px] rounded-lg bg-[#7C3AED] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#9333EA]"
+            >
+              Recargar página
+            </button>
+          </div>
         </div>
       );
     }

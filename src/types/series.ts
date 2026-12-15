@@ -75,6 +75,44 @@ export type StreamingPlatform =
   | 'HIDIVE'
   | 'Hulu';
 
+export interface ExternalStreamingLink {
+  platform?: StreamingPlatform;
+  site: string;
+  url: string;
+  color?: string;
+}
+
+export type WatchStatus = 'watching' | 'plan' | 'completed' | 'dropped';
+
+export interface PersonalTrackerItem {
+  animeId: number;
+  aniListId?: number;
+  animeMalId: number;
+  title: string;
+  coverUrl?: string;
+  genres: string[];
+  status: WatchStatus;
+  episodesWatched: number;
+  totalEpisodes: number | null;
+  rating: number | null;
+  reviewHeadline?: string;
+  reviewBody?: string;
+  updatedAt: string;
+}
+
+export interface EpisodeReminder {
+  key: string;
+  animeId: number;
+  title: string;
+  episode: number;
+  airingAt: number;
+  coverUrl?: string;
+  notify1h: boolean;
+  notifyAtRelease: boolean;
+  notified1h?: boolean;
+  notifiedRelease?: boolean;
+}
+
 export interface AnimeTechnicalInfo {
   studios: string[];
   creators?: string[];
@@ -129,12 +167,19 @@ export interface AnimeSeries {
   altTitle?: string;
   searchKeywords?: string[];
   status: SeriesStatus;
+  format?: string;
+  popularity?: number;
+  trending?: number;
+  season?: 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL' | string;
+  seasonYear?: number;
+  startDate?: { year?: number | null; month?: number | null; day?: number | null };
   nextAiringEpisode?: NextAiringInfo | null;
   hypeScore: number;
   malScore: number;
   demographics: ('Shōnen' | 'Seinen' | 'Deportes' | 'Fantasía Oscura')[];
   genres: string[];
   platforms?: StreamingPlatform[];
+  externalStreamingLinks?: ExternalStreamingLink[];
   shortSynopsisSafe: string;
   shortSynopsisSpoiler?: string;
   trailerYoutubeId?: string;

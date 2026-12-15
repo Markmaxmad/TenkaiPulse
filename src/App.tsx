@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  AlertTriangle,
   BookOpen,
   Calendar,
   ChevronRight,
   Newspaper,
+  RefreshCw,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimeDetailPage } from './components/AnimeDetailPage';
@@ -21,9 +23,11 @@ import {
   HomeNewsStrip,
 } from './components/HomeInteractiveShelves';
 import { HomePollsSection } from './components/HomePollsSection';
+import { HomeTrendsAndRadar } from './components/HomeTrendsAndRadar';
 import { LoginBenefitsBlock } from './components/LoginBenefitsBlock';
 import { MissionTitleBanner } from './components/MissionTitleBanner';
 import { NewsSectionView } from './components/NewsSectionView';
+import { OfflineIndicator, SharePreviewModal } from './components/PWAControls';
 import { PollsPageView } from './components/PollsPageView';
 import { RadarIntroStage, RadarLoaderInline } from './components/RadarIntro';
 import {
@@ -38,15 +42,37 @@ import { rankAndFilterSearchResults } from './utils/searchMatch';
 import {
   fetchAnimeByTheme,
   fetchCoversByMalIds,
+  fetchHiddenGemsAnime,
   fetchImminentAiringSchedules,
+  fetchNextSeasonAnime,
+  fetchRecentAnnouncementsAnime,
   fetchReleasingAnime,
   fetchSeriesByIdOrMalId,
+  fetchTrendingExplodingAnime,
   fetchUpcomingAnime,
   fetchWeeklyAiringSchedule,
+  getNextAnimeSeason,
   hydrateCuratedWithAniList,
   searchAnimeAniList,
 } from './services/anilistApi';
 import { fetchAnimeNews } from './services/newsApi';
+import {
+  applyThemeToDocument,
+  findTrackerEntryForSeries,
+  readEpisodeReminders,
+  readPersonalTracker,
+  readSubscribedPlatforms,
+  readThemePreference,
+  removeSeriesTracker,
+  requestBrowserNotificationPermission,
+  sendBrowserNotification,
+  ThemePreference,
+  upsertSeriesTracker,
+  writeEpisodeReminders,
+  writePersonalTracker,
+  writeSubscribedPlatforms,
+  writeThemePreference,
+} from './services/personalTracking';
 import {
   buildEmptyPollSummaries,
   castPollVote,
@@ -73,12 +99,21 @@ import {
   AnimeNewsItem,
   AnimeRecommendationItem,
   AnimeSeries,
+  EpisodeReminder,
   NavFilterMode,
+  PersonalTrackerItem,
   PollVoteSummary,
   RatingEntry,
+  StreamingPlatform,
   ThemeFilter,
+  WatchStatus,
   WatchlistEntry,
 } from './types/series';
+import {
+  generateAnimeShareCardDataUrl,
+  generateWeeklyShareCardDataUrl,
+} from './utils/calendarAndShare';
+import { trackCookielessPageview, updatePageSeo } from './utils/seoAndAnalytics';
 
 const SPOILER_STORAGE_KEY = 'tenkai_pulse_spoiler_free';
 const LAST_HERO_IDS_KEY = 'tenkai_last_hero_ids';
@@ -159,7 +194,7 @@ function buildFallbackSeriesFromEntry(entry: {
     backdropUrl: entry.cover_url || '',
     mangaBridge: {
       volumeLabel: 'Guía Manga',
-      chapterLabel: 'Ver ficha',
+      chapterLabel: 'Sin guía manga',
       format: 'Manga',
       totalEpisodes: null,
       rows: [],
@@ -213,7 +248,7 @@ export default function App() {
     return true;
   });
 
-  const [spoilerFreeMode, setSpoilerFreeMode] = useState<boolean>(() => {
+  const [spoilerFreeMode] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(SPOILER_STORAGE_KEY);
       return saved === null ? true : saved === 'true';
@@ -238,6 +273,40 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
 
+  // Estado de seguimiento local, plataformas suscritas, recordatorios y tema
+  const [personalTracker, setPersonalTracker] = useState<Record<number, PersonalTrackerItem>>(
+    readPersonalTracker
+  );
+  const [subscribedPlatforms, setSubscribedPlatforms] = useState<StreamingPlatform[]>(
+    readSubscribedPlatforms
+  );
+  const [reminders, setReminders] = useState<EpisodeReminder[]>(readEpisodeReminders);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(readThemePreference);
+
+  // Tendencias y Radar de Novedades
+  const [trendingExploding, setTrendingExploding] = useState<AnimeSeries[]>([]);
+  const [hiddenGems, setHiddenGems] = useState<AnimeSeries[]>([]);
+  const [nextSeasonItems, setNextSeasonItems] = useState<AnimeSeries[]>([]);
+  const [recentAnnouncements, setRecentAnnouncements] = useState<AnimeSeries[]>([]);
+  const [loadingTrends, setLoadingTrends] = useState<boolean>(true);
+  const [apiOutageNotice, setApiOutageNotice] = useState<string | null>(null);
+  const [apiRetryTick, setApiRetryTick] = useState<number>(0);
+
+  // Modal de tarjeta para compartir en redes (Canvas PNG)
+  const [shareModal, setShareModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    imageDataUrl: string | null;
+    filename: string;
+    shareUrl?: string;
+    shareText?: string;
+  }>({
+    isOpen: false,
+    title: '',
+    imageDataUrl: null,
+    filename: 'tenkai-radar.png',
+  });
+
   // Estado de Votaciones y Encuestas de la Comunidad (Supabase radar_poll_votes)
   const [pollSummaries, setPollSummaries] = useState<Record<string, PollVoteSummary>>(() =>
     buildEmptyPollSummaries()
@@ -255,6 +324,26 @@ export default function App() {
   if (previousHeroIdsRef.current === null) {
     previousHeroIdsRef.current = readPreviousHeroIds();
   }
+
+  // Tema claro/oscuro con detección automática del sistema
+  useEffect(() => {
+    applyThemeToDocument(themePreference);
+    writeThemePreference(themePreference);
+
+    if (themePreference !== 'auto' || typeof window === 'undefined' || !window.matchMedia) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const handleSystemTheme = () => applyThemeToDocument('auto');
+    mq.addEventListener?.('change', handleSystemTheme);
+    return () => mq.removeEventListener?.('change', handleSystemTheme);
+  }, [themePreference]);
+
+  const handleCycleTheme = useCallback(() => {
+    setThemePreference((prev) =>
+      prev === 'dark' ? 'light' : prev === 'light' ? 'auto' : 'dark'
+    );
+  }, []);
 
   // Reloj en tiempo real cada segundo para cuentas regresivas exactas
   useEffect(() => {
@@ -341,9 +430,11 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [showRadarIntro]);
 
-  // Carga inicial en tiempo real desde AniList GraphQL
+  // Carga inicial en tiempo real desde AniList GraphQL (incluye tendencias, joyas y próxima temporada)
   useEffect(() => {
     const controller = new AbortController();
+    setLoadingTrends(true);
+    setApiOutageNotice(null);
 
     hydrateCuratedWithAniList(SERIES_CATALOG, controller.signal).then((hydrated) => {
       if (!controller.signal.aborted) {
@@ -351,11 +442,21 @@ export default function App() {
       }
     });
 
+    let hadPrimaryError = false;
+    const markError = () => {
+      if (!hadPrimaryError && !controller.signal.aborted) {
+        hadPrimaryError = true;
+        setApiOutageNotice(
+          'AniList está tardando o sin respuesta en este momento. Mostramos los datos guardados del catálogo.'
+        );
+      }
+    };
+
     fetchReleasingAnime(controller.signal)
       .then((list) => {
         if (!controller.signal.aborted) setReleasingNow(list);
       })
-      .catch(() => {});
+      .catch(markError);
 
     fetchUpcomingAnime(controller.signal)
       .then((list) => {
@@ -363,8 +464,58 @@ export default function App() {
       })
       .catch(() => {});
 
+    Promise.allSettled([
+      fetchTrendingExplodingAnime(controller.signal),
+      fetchHiddenGemsAnime(controller.signal),
+      fetchNextSeasonAnime(controller.signal),
+      fetchRecentAnnouncementsAnime(controller.signal),
+    ]).then(([tRes, gRes, nRes, aRes]) => {
+      if (controller.signal.aborted) return;
+      if (tRes.status === 'fulfilled') setTrendingExploding(tRes.value);
+      if (gRes.status === 'fulfilled') setHiddenGems(gRes.value);
+      if (nRes.status === 'fulfilled') setNextSeasonItems(nRes.value);
+      if (aRes.status === 'fulfilled') setRecentAnnouncements(aRes.value);
+      setLoadingTrends(false);
+    });
+
     return () => controller.abort();
-  }, []);
+  }, [apiRetryTick]);
+
+  // Programador de notificaciones del navegador (1 hora antes y al estreno)
+  useEffect(() => {
+    if (reminders.length === 0) return;
+    const nowSec = Math.floor(nowMs / 1000);
+    let changed = false;
+
+    const updated = reminders.map((rem) => {
+      const diffSec = rem.airingAt - nowSec;
+      const nextRem = { ...rem };
+      if (rem.notify1h && !rem.notified1h && diffSec <= 3600 && diffSec > 60) {
+        sendBrowserNotification(
+          `${rem.title} · Ep. ${rem.episode} en 1 hora`,
+          'Falta menos de 1 hora para el estreno. Prepárate en Tenkai Radar.',
+          rem.coverUrl
+        );
+        nextRem.notified1h = true;
+        changed = true;
+      }
+      if (rem.notifyAtRelease && !rem.notifiedRelease && diffSec <= 60 && diffSec > -900) {
+        sendBrowserNotification(
+          `¡Ya salió! ${rem.title} · Ep. ${rem.episode}`,
+          'El nuevo episodio ya está disponible en emisión.',
+          rem.coverUrl
+        );
+        nextRem.notifiedRelease = true;
+        changed = true;
+      }
+      return nextRem;
+    });
+
+    if (changed) {
+      setReminders(updated);
+      writeEpisodeReminders(updated);
+    }
+  }, [nowMs, reminders]);
 
   // Monitoreo continuo de estrenos en la próxima hora para disparar alertas (<10 min)
   useEffect(() => {
@@ -587,8 +738,25 @@ export default function App() {
     for (const u of mergeWithCurated(upcomingNow)) {
       if (!map.has(u.animeMalId)) map.set(u.animeMalId, u);
     }
+    for (const t of mergeWithCurated(trendingExploding)) {
+      if (!map.has(t.animeMalId)) map.set(t.animeMalId, t);
+    }
+    for (const g of mergeWithCurated(hiddenGems)) {
+      if (!map.has(g.animeMalId)) map.set(g.animeMalId, g);
+    }
+    for (const n of mergeWithCurated(nextSeasonItems)) {
+      if (!map.has(n.animeMalId)) map.set(n.animeMalId, n);
+    }
     return Array.from(map.values());
-  }, [curatedCatalog, releasingNow, upcomingNow, mergeWithCurated]);
+  }, [
+    curatedCatalog,
+    releasingNow,
+    upcomingNow,
+    trendingExploding,
+    hiddenGems,
+    nextSeasonItems,
+    mergeWithCurated,
+  ]);
 
   const topTenRow = useMemo(() => {
     return [...allCombinedPool]
@@ -596,17 +764,25 @@ export default function App() {
       .slice(0, 10);
   }, [allCombinedPool]);
 
+  const seasonTopRatedRow = useMemo(() => {
+    const releasing = mergeWithCurated(releasingNow);
+    const pool = releasing.length > 0 ? releasing : allCombinedPool;
+    return [...pool].sort((a, b) => b.malScore - a.malScore).slice(0, 16);
+  }, [releasingNow, allCombinedPool, mergeWithCurated]);
+
   const isSeriesInWatchlist = useCallback(
     (series: AnimeSeries | null) => {
       if (!series) return false;
-      return watchlist.some(
+      const inSupabase = watchlist.some(
         (item) =>
           item.anime_id === getSeriesNumericKey(series) ||
           item.anime_id === series.animeMalId ||
           (series.aniListId !== undefined && item.anime_id === series.aniListId)
       );
+      if (inSupabase) return true;
+      return Boolean(findTrackerEntryForSeries(personalTracker, series));
     },
-    [watchlist]
+    [watchlist, personalTracker]
   );
 
   const getSeriesUserRating = useCallback(
@@ -618,14 +794,16 @@ export default function App() {
           item.anime_id === series.animeMalId ||
           (series.aniListId !== undefined && item.anime_id === series.aniListId)
       );
-      return found ? found.score : null;
+      if (found) return found.score;
+      const localFound = findTrackerEntryForSeries(personalTracker, series);
+      return localFound?.rating ?? null;
     },
-    [ratings]
+    [ratings, personalTracker]
   );
 
   const imminentAlerts = useMemo<ImminentReleaseAlert[]>(() => {
     const dismissedSet = new Set(dismissedAlertKeys);
-    const bySeriesKey = new Map<number, ImminentReleaseAlert>();
+    const bySeriesKey = new Map<string, ImminentReleaseAlert>();
     const TEN_MIN_MS = 10 * 60 * 1000;
 
     const considerCandidate = (
@@ -641,12 +819,13 @@ export default function App() {
       if (dismissedSet.has(alertKey)) return;
 
       const mergedSeries = mergeWithCurated([series])[0] || series;
-      const existing = bySeriesKey.get(numericKey);
+      const existing = bySeriesKey.get(String(numericKey));
       const remainingSec = Math.ceil(diffMs / 1000);
 
       if (!existing || remainingSec < existing.remainingSec) {
-        bySeriesKey.set(numericKey, {
+        bySeriesKey.set(String(numericKey), {
           key: alertKey,
+          kind: 'imminent',
           series: mergedSeries,
           episode,
           airingAt,
@@ -668,6 +847,54 @@ export default function App() {
           series.nextAiringEpisode.airingAt
         );
       }
+
+      // Avisos para animes que sigue el usuario: "Nuevo episodio disponible" y "Secuela confirmada"
+      if (isSeriesInWatchlist(series)) {
+        const tracker = findTrackerEntryForSeries(personalTracker, series);
+        if (
+          series.status === 'RELEASING' &&
+          series.nextAiringEpisode &&
+          series.nextAiringEpisode.episode > 1 &&
+          tracker &&
+          series.nextAiringEpisode.episode - 1 > tracker.episodesWatched
+        ) {
+          const latestEp = series.nextAiringEpisode.episode - 1;
+          const newEpKey = `newep-${getSeriesNumericKey(series)}-ep${latestEp}`;
+          if (!dismissedSet.has(newEpKey)) {
+            bySeriesKey.set(newEpKey, {
+              key: newEpKey,
+              kind: 'new-episode',
+              series,
+              episode: latestEp,
+              airingAt: Math.floor(nowMs / 1000),
+              remainingSec: 60,
+              isInWatchlist: true,
+            });
+          }
+        }
+
+        const sequelRel = series.relations?.find(
+          (r) =>
+            r.type === 'ANIME' &&
+            r.relationType === 'SEQUEL' &&
+            r.status === 'NOT_YET_RELEASED'
+        );
+        if (sequelRel) {
+          const seqKey = `sequel-${getSeriesNumericKey(series)}-${sequelRel.id}`;
+          if (!dismissedSet.has(seqKey)) {
+            bySeriesKey.set(seqKey, {
+              key: seqKey,
+              kind: 'sequel',
+              customTitle: sequelRel.title,
+              series,
+              episode: 1,
+              airingAt: Math.floor(nowMs / 1000),
+              remainingSec: 120,
+              isInWatchlist: true,
+            });
+          }
+        }
+      }
     }
 
     return Array.from(bySeriesKey.values()).sort((a, b) => {
@@ -683,6 +910,7 @@ export default function App() {
     dismissedAlertKeys,
     mergeWithCurated,
     isSeriesInWatchlist,
+    personalTracker,
   ]);
 
   const handleDismissAlert = useCallback((alertKey: string) => {
@@ -713,9 +941,16 @@ export default function App() {
   }, [imminentAlerts]);
 
   const recommendedRow = useMemo(() => {
-    if (!user) return [];
+    const localItems = Object.values(personalTracker);
     const likedRatings = ratings.filter((r) => r.score >= 8);
-    if (watchlist.length === 0 && likedRatings.length === 0) return [];
+    const localLiked = localItems.filter((item) => item.rating && item.rating >= 8);
+    if (
+      watchlist.length === 0 &&
+      likedRatings.length === 0 &&
+      localItems.length === 0
+    ) {
+      return [];
+    }
 
     const genreWeights = new Map<string, number>();
     const excludedIds = new Set<number>();
@@ -727,12 +962,27 @@ export default function App() {
       }
     }
 
+    for (const item of localItems) {
+      excludedIds.add(item.animeId);
+      excludedIds.add(item.animeMalId);
+      if (item.aniListId) excludedIds.add(item.aniListId);
+      for (const g of item.genres || []) {
+        genreWeights.set(g, (genreWeights.get(g) || 0) + 2);
+      }
+    }
+
     for (const r of ratings) {
       excludedIds.add(r.anime_id);
       if (r.score >= 8) {
         for (const g of r.genres || []) {
           genreWeights.set(g, (genreWeights.get(g) || 0) + 3);
         }
+      }
+    }
+
+    for (const r of localLiked) {
+      for (const g of r.genres || []) {
+        genreWeights.set(g, (genreWeights.get(g) || 0) + 3);
       }
     }
 
@@ -765,7 +1015,7 @@ export default function App() {
     }
 
     return scored.map((item) => item.series).slice(0, 16);
-  }, [user, watchlist, ratings, allCombinedPool]);
+  }, [watchlist, ratings, personalTracker, allCombinedPool]);
 
   const openAnimePage = useCallback(
     (series: AnimeSeries) => {
@@ -966,13 +1216,6 @@ export default function App() {
       });
   };
 
-  const handleSurpriseMe = () => {
-    const pool = allCombinedPool;
-    if (pool.length === 0) return;
-    const randomPick = pool[Math.floor(Math.random() * pool.length)];
-    openAnimePage(randomPick);
-  };
-
   const handleSelectRelatedAnime = (rel: AniListRelationItem) => {
     const existing = allCombinedPool.find(
       (item) =>
@@ -1124,13 +1367,16 @@ export default function App() {
 
   const handleToggleWatchlist = useCallback(
     async (series: AnimeSeries) => {
-      if (!user) {
-        navigateToAuthPage(
-          'login',
-          'Inicia sesión para guardar este anime en Tu lista de seguimiento.'
+      const localExisting = findTrackerEntryForSeries(personalTracker, series);
+      if (localExisting) {
+        setPersonalTracker((prev) => removeSeriesTracker(prev, series));
+      } else {
+        setPersonalTracker((prev) =>
+          upsertSeriesTracker(prev, series, { status: 'watching' })
         );
-        return;
       }
+
+      if (!user) return;
 
       const existing = watchlist.find(
         (item) =>
@@ -1142,7 +1388,7 @@ export default function App() {
       if (existing) {
         await removeFromWatchlist(user, existing.anime_id);
         setWatchlist((prev) => prev.filter((item) => item.anime_id !== existing.anime_id));
-      } else {
+      } else if (!localExisting) {
         const created = await addToWatchlist(user, series);
         setWatchlist((prev) => [
           created,
@@ -1150,18 +1396,14 @@ export default function App() {
         ]);
       }
     },
-    [user, watchlist, navigateToAuthPage]
+    [user, watchlist, personalTracker]
   );
 
   const handleSaveRating = useCallback(
     async (series: AnimeSeries, score: number) => {
-      if (!user) {
-        navigateToAuthPage(
-          'login',
-          'Inicia sesión para guardar tu valoración de 1 a 10 estrellas.'
-        );
-        return;
-      }
+      setPersonalTracker((prev) => upsertSeriesTracker(prev, series, { rating: score }));
+
+      if (!user) return;
 
       const saved = await upsertUserRating(user, series, score);
       setRatings((prev) => [
@@ -1169,11 +1411,13 @@ export default function App() {
         ...prev.filter((item) => item.anime_id !== saved.anime_id),
       ]);
     },
-    [user, navigateToAuthPage]
+    [user]
   );
 
   const handleDeleteRating = useCallback(
     async (series: AnimeSeries) => {
+      setPersonalTracker((prev) => upsertSeriesTracker(prev, series, { rating: null }));
+
       if (!user) return;
       const existing = ratings.find(
         (item) =>
@@ -1186,6 +1430,102 @@ export default function App() {
       setRatings((prev) => prev.filter((item) => item.anime_id !== targetId));
     },
     [user, ratings]
+  );
+
+  const handleUpdateWatchStatus = useCallback(
+    (series: AnimeSeries, status: WatchStatus) => {
+      setPersonalTracker((prev) => upsertSeriesTracker(prev, series, { status }));
+    },
+    []
+  );
+
+  const handleIncrementEpisode = useCallback(
+    (series: AnimeSeries, delta = 1) => {
+      setPersonalTracker((prev) => {
+        const current = findTrackerEntryForSeries(prev, series);
+        const nextEp = Math.max(0, (current?.episodesWatched ?? 0) + delta);
+        return upsertSeriesTracker(prev, series, { episodesWatched: nextEp });
+      });
+    },
+    []
+  );
+
+  const handleSaveLocalReview = useCallback(
+    (series: AnimeSeries, score: number, headline: string, body: string) => {
+      setPersonalTracker((prev) =>
+        upsertSeriesTracker(prev, series, {
+          rating: score,
+          reviewHeadline: headline,
+          reviewBody: body,
+        })
+      );
+    },
+    []
+  );
+
+  const handleImportBackup = useCallback(
+    (items: PersonalTrackerItem[], importedPlatforms?: StreamingPlatform[]) => {
+      setPersonalTracker((prev) => {
+        const next = { ...prev };
+        for (const item of items) {
+          next[item.animeId] = item;
+        }
+        writePersonalTracker(next);
+        return next;
+      });
+      if (importedPlatforms && importedPlatforms.length > 0) {
+        setSubscribedPlatforms(importedPlatforms);
+        writeSubscribedPlatforms(importedPlatforms);
+      }
+    },
+    []
+  );
+
+  const handleToggleSubscribedPlatform = useCallback((platform: StreamingPlatform) => {
+    setSubscribedPlatforms((prev) => {
+      const next = prev.includes(platform)
+        ? prev.filter((p) => p !== platform)
+        : [...prev, platform];
+      writeSubscribedPlatforms(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleReminder = useCallback(
+    async ({
+      series,
+      episode,
+      airingAt,
+    }: {
+      series: AnimeSeries;
+      episode: number;
+      airingAt: number;
+    }) => {
+      const key = `${series.aniListId || series.animeMalId}-ep${episode}`;
+      const exists = reminders.some((r) => r.key === key);
+      if (exists) {
+        const next = reminders.filter((r) => r.key !== key);
+        setReminders(next);
+        writeEpisodeReminders(next);
+        return;
+      }
+
+      await requestBrowserNotificationPermission();
+      const newReminder: EpisodeReminder = {
+        key,
+        animeId: series.aniListId || series.animeMalId,
+        title: series.title,
+        episode,
+        airingAt,
+        coverUrl: series.coverUrl,
+        notify1h: true,
+        notifyAtRelease: true,
+      };
+      const next = [newReminder, ...reminders];
+      setReminders(next);
+      writeEpisodeReminders(next);
+    },
+    [reminders]
   );
 
   const handleVotePoll = useCallback(
@@ -1249,24 +1589,98 @@ export default function App() {
   }, [allCombinedPool, liveSearchResults, submittedSearchQuery, mergeWithCurated]);
 
   const myListSeries = useMemo(() => {
-    return watchlist.map((entry) => {
+    const byId = new Map<number, AnimeSeries>();
+    for (const item of Object.values(personalTracker)) {
+      const matched =
+        allCombinedPool.find(
+          (s) =>
+            s.aniListId === item.animeId ||
+            s.animeMalId === item.animeMalId ||
+            s.animeMalId === item.animeId
+        ) ||
+        buildFallbackSeriesFromEntry({
+          anime_id: item.animeId,
+          anime_title: item.title,
+          cover_url: item.coverUrl || null,
+          genres: item.genres || [],
+          score: item.rating ?? undefined,
+        });
+      byId.set(getSeriesNumericKey(matched), matched);
+    }
+    for (const entry of watchlist) {
       const matched =
         allCombinedPool.find(
           (s) => s.aniListId === entry.anime_id || s.animeMalId === entry.anime_id
         ) || buildFallbackSeriesFromEntry(entry);
-      return matched;
-    });
-  }, [watchlist, allCombinedPool]);
+      const key = getSeriesNumericKey(matched);
+      if (!byId.has(key)) byId.set(key, matched);
+    }
+    return Array.from(byId.values());
+  }, [watchlist, personalTracker, allCombinedPool]);
 
   const myRatedSeries = useMemo(() => {
-    return ratings.map((entry) => {
+    const map = new Map<number, { series: AnimeSeries; userScore: number }>();
+    for (const item of Object.values(personalTracker)) {
+      if (!item.rating) continue;
+      const matched =
+        allCombinedPool.find(
+          (s) =>
+            s.aniListId === item.animeId ||
+            s.animeMalId === item.animeMalId ||
+            s.animeMalId === item.animeId
+        ) ||
+        buildFallbackSeriesFromEntry({
+          anime_id: item.animeId,
+          anime_title: item.title,
+          cover_url: item.coverUrl || null,
+          genres: item.genres || [],
+          score: item.rating,
+        });
+      map.set(getSeriesNumericKey(matched), { series: matched, userScore: item.rating });
+    }
+    for (const entry of ratings) {
       const matched = allCombinedPool.find(
         (s) => s.aniListId === entry.anime_id || s.animeMalId === entry.anime_id
       );
       const base = matched ? { ...matched } : buildFallbackSeriesFromEntry(entry);
-      return { series: base, userScore: entry.score };
+      map.set(getSeriesNumericKey(base), { series: base, userScore: entry.score });
+    }
+    return Array.from(map.values());
+  }, [ratings, personalTracker, allCombinedPool]);
+
+  const handleShareWeek = useCallback(async () => {
+    const sourceList = myListSeries.length > 0 ? myListSeries : radarWeeklyRow.slice(0, 6);
+    const dataUrl = await generateWeeklyShareCardDataUrl({
+      items: sourceList.map((series) => ({
+        series,
+        tracker: findTrackerEntryForSeries(personalTracker, series),
+      })),
+      weekLabel: myListSeries.length > 0 ? 'Mi Semana en Tenkai Radar' : 'Radar Semanal Tenkai',
     });
-  }, [ratings, allCombinedPool]);
+    setShareModal({
+      isOpen: true,
+      title: 'Compartir mi semana de anime',
+      imageDataUrl: dataUrl,
+      filename: 'tenkai-radar-mi-semana.png',
+      shareUrl: window.location.origin + window.location.pathname,
+      shareText: 'Mi semana de estrenos y seguimiento en Tenkai Radar',
+    });
+  }, [myListSeries, radarWeeklyRow, personalTracker]);
+
+  const handleShareAnimeCard = useCallback(async (series: AnimeSeries) => {
+    const dataUrl = await generateAnimeShareCardDataUrl(series);
+    const routeId = series.aniListId || series.animeMalId;
+    setShareModal({
+      isOpen: true,
+      title: `Tarjeta para compartir · ${series.title}`,
+      imageDataUrl: dataUrl,
+      filename: `${series.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-tenkai.png`,
+      shareUrl: `${window.location.origin}${window.location.pathname}#/anime/${routeId}`,
+      shareText: `${series.title} · Puente al manga y guía sin relleno en Tenkai Radar`,
+    });
+  }, []);
+
+  const nextSeasonLabel = useMemo(() => getNextAnimeSeason().labelEs, []);
 
   const filteredGridItems = useMemo(() => {
     switch (navMode) {
@@ -1306,7 +1720,7 @@ export default function App() {
       case 'tema':
         return `Tema: ${selectedTheme?.labelEs || ''}`;
       case 'mi-lista':
-        return 'Mi Lista de Seguimiento';
+        return 'Mi Lista y Seguimiento Personal';
       case 'mis-valoraciones':
         return 'Mis Valoraciones';
       default:
@@ -1323,6 +1737,15 @@ export default function App() {
     );
   }, [selectedSeries, allCombinedPool, liveSearchResults]);
 
+  // SEO dinámico por ficha (título, OpenGraph, JSON-LD) + analítica sin cookies
+  useEffect(() => {
+    updatePageSeo(activeAnimePageSeries);
+    const routePath = activeAnimePageSeries
+      ? `/anime/${activeAnimePageSeries.aniListId || activeAnimePageSeries.animeMalId}`
+      : `/${navMode === 'inicio' ? '' : navMode}`;
+    trackCookielessPageview(routePath, document.title);
+  }, [activeAnimePageSeries, navMode]);
+
   const currentViewKey = showRadarIntro
     ? 'radar-intro'
     : loginPageOpen
@@ -1337,6 +1760,14 @@ export default function App() {
     ? `tema-${selectedTheme?.id || 'all'}`
     : navMode;
 
+  const followedAlertsCount = useMemo(
+    () =>
+      imminentAlerts.filter(
+        (a) => a.kind === 'new-episode' || a.kind === 'sequel'
+      ).length,
+    [imminentAlerts]
+  );
+
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#08080A] text-zinc-100 flex flex-col">
       <Header
@@ -1344,7 +1775,6 @@ export default function App() {
         selectedTheme={selectedTheme}
         onSelectNavMode={handleSelectNavMode}
         onSelectTheme={handleSelectTheme}
-        onSurpriseMe={handleSurpriseMe}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSubmitSearch={handleSubmitSearch}
@@ -1352,12 +1782,45 @@ export default function App() {
         isSearchingLive={isSearchingLive}
         nowMs={nowMs}
         onSelectSearchResult={openAnimePage}
-        spoilerFreeMode={spoilerFreeMode}
-        onToggleSpoilerFree={() => setSpoilerFreeMode((prev) => !prev)}
+        themePreference={themePreference}
+        onCycleTheme={handleCycleTheme}
+        followedCount={myListSeries.length}
+        followedAlertsCount={followedAlertsCount}
         user={user}
         onOpenAuth={(mode = 'login') => navigateToAuthPage(mode, null)}
         onSignOut={handleSignOut}
       />
+
+      {apiOutageNotice && (
+        <div
+          role="status"
+          className="fixed inset-x-0 top-[64px] z-30 border-b border-amber-500/30 bg-amber-950/90 px-4 py-2 text-xs text-amber-100 backdrop-blur-md"
+        >
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span>{apiOutageNotice}</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setApiRetryTick((t) => t + 1)}
+                className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Reintentar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setApiOutageNotice(null)}
+                className="rounded px-2 py-1 text-amber-300 hover:text-white"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 pb-16">
         <AnimatePresence mode="wait">
@@ -1394,9 +1857,19 @@ export default function App() {
                   user={user}
                   isInWatchlist={isSeriesInWatchlist(activeAnimePageSeries)}
                   userRating={getSeriesUserRating(activeAnimePageSeries)}
+                  trackerEntry={findTrackerEntryForSeries(
+                    personalTracker,
+                    activeAnimePageSeries
+                  )}
+                  reminders={reminders}
                   onToggleWatchlist={handleToggleWatchlist}
                   onSaveRating={handleSaveRating}
                   onDeleteRating={handleDeleteRating}
+                  onUpdateWatchStatus={handleUpdateWatchStatus}
+                  onIncrementEpisode={handleIncrementEpisode}
+                  onSaveLocalReview={handleSaveLocalReview}
+                  onToggleReminder={handleToggleReminder}
+                  onShareAnimeCard={handleShareAnimeCard}
                   onRequireAuth={(msg) => navigateToAuthPage('login', msg)}
                   onSelectRelatedAnime={handleSelectRelatedAnime}
                   onSelectRecommendation={handleSelectRecommendation}
@@ -1438,6 +1911,9 @@ export default function App() {
                   entries={weeklySchedule}
                   loading={loadingSchedule}
                   nowMs={nowMs}
+                  reminders={reminders}
+                  onToggleReminder={handleToggleReminder}
+                  onShareWeek={handleShareWeek}
                   onSelectSeries={openAnimePage}
                   onBackHome={() => handleSelectNavMode('inicio')}
                 />
@@ -1457,6 +1933,9 @@ export default function App() {
                   news={newsItems}
                   loadingNews={loadingNews}
                   recentReleases={radarWeeklyRow}
+                  nextSeasonItems={nextSeasonItems}
+                  nextSeasonLabel={nextSeasonLabel}
+                  recentAnnouncements={recentAnnouncements}
                   nowMs={nowMs}
                   onSelectSeries={openAnimePage}
                   onBackHome={() => handleSelectNavMode('inicio')}
@@ -1467,11 +1946,17 @@ export default function App() {
                   headingLabel={navHeadingLabel}
                   items={filteredGridItems}
                   myRatedSeries={myRatedSeries}
+                  personalTracker={personalTracker}
+                  subscribedPlatforms={subscribedPlatforms}
                   loading={loadingTheme}
                   nowMs={nowMs}
                   isInWatchlist={isSeriesInWatchlist}
                   getUserRating={getSeriesUserRating}
                   onToggleWatchlist={handleToggleWatchlist}
+                  onUpdateWatchStatus={handleUpdateWatchStatus}
+                  onIncrementEpisode={handleIncrementEpisode}
+                  onImportBackup={handleImportBackup}
+                  onShareWeek={handleShareWeek}
                   onSelectSeries={openAnimePage}
                   onSwitchCatalogTab={handleSelectNavMode}
                   onBackHome={() => handleSelectNavMode('inicio')}
@@ -1562,10 +2047,12 @@ export default function App() {
                       </div>
                     </section>
 
-                    {/* IMDb "What to Watch" interactivo por plataforma y género */}
+                    {/* IMDb "What to Watch" interactivo por plataforma (incluye Mis Plataformas) y género */}
                     <HomeExploreShelf
                       allPool={allCombinedPool}
                       nowMs={nowMs}
+                      subscribedPlatforms={subscribedPlatforms}
+                      onToggleSubscribedPlatform={handleToggleSubscribedPlatform}
                       isInWatchlist={isSeriesInWatchlist}
                       getUserRating={getSeriesUserRating}
                       onToggleWatchlist={handleToggleWatchlist}
@@ -1605,6 +2092,23 @@ export default function App() {
                       onToggleWatchlist={handleToggleWatchlist}
                       onViewAll={() => handleSelectNavMode('popular')}
                       viewAllLabel="Ver Top completo"
+                      onOpenDetail={openAnimePage}
+                    />
+
+                    {/* Tendencias, Joyas ocultas, Próxima temporada y Anuncios recientes */}
+                    <HomeTrendsAndRadar
+                      trendingExploding={trendingExploding}
+                      weeklyPopular={radarWeeklyRow}
+                      seasonTopRated={seasonTopRatedRow}
+                      hiddenGems={hiddenGems}
+                      nextSeasonItems={nextSeasonItems}
+                      nextSeasonLabel={nextSeasonLabel}
+                      recentAnnouncements={recentAnnouncements}
+                      loadingTrends={loadingTrends}
+                      nowMs={nowMs}
+                      isInWatchlist={isSeriesInWatchlist}
+                      getUserRating={getSeriesUserRating}
+                      onToggleWatchlist={handleToggleWatchlist}
                       onOpenDetail={openAnimePage}
                     />
 
@@ -1704,6 +2208,18 @@ export default function App() {
           onDismissAll={handleDismissAllAlerts}
         />
       )}
+
+      <OfflineIndicator />
+
+      <SharePreviewModal
+        isOpen={shareModal.isOpen}
+        title={shareModal.title}
+        imageDataUrl={shareModal.imageDataUrl}
+        filename={shareModal.filename}
+        shareUrl={shareModal.shareUrl}
+        shareText={shareModal.shareText}
+        onClose={() => setShareModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

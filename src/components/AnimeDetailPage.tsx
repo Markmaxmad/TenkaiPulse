@@ -1,22 +1,28 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   ArrowRight,
+  Bell,
+  BellRing,
   BookOpen,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Compass,
   ExternalLink,
   Eye,
+  EyeOff,
   Film,
   GitBranch,
   Info,
   Layers,
   Loader2,
   MessageSquarePlus,
+  Minus,
   PencilLine,
   Play,
   Plus,
+  Share2,
   Sparkles,
   Star,
   Trash2,
@@ -35,6 +41,7 @@ import {
   translateSourceToEs,
 } from '../services/anilistApi';
 import { fetchMangaCoverWithFallback } from '../services/imageLoader';
+import { WATCH_STATUS_META } from '../services/personalTracking';
 import { getVerifiedSpanishTrailerSync } from '../services/spanishTrailers';
 import { looksSpanish, translateTextToSpanish } from '../services/translateEs';
 import {
@@ -52,11 +59,16 @@ import {
   AnimeSeries,
   AnimeTagItem,
   AnimeTechnicalInfo,
+  EpisodeReminder,
+  ExternalStreamingLink,
   NavFilterMode,
+  PersonalTrackerItem,
   PollVoteSummary,
   StreamingPlatform,
   ThemeFilter,
+  WatchStatus,
 } from '../types/series';
+import { buildGoogleCalendarUrl, downloadEpisodeIcs } from '../utils/calendarAndShare';
 import { getCountdownFromAiringAt } from '../utils/countdown';
 import { CoverImage } from './CoverImage';
 import { PlatformBadges } from './PlatformBadges';
@@ -72,9 +84,25 @@ interface AnimeDetailPageProps {
   user: User | null;
   isInWatchlist: boolean;
   userRating: number | null;
+  trackerEntry: PersonalTrackerItem | null;
+  reminders: EpisodeReminder[];
   onToggleWatchlist: (series: AnimeSeries) => Promise<void>;
   onSaveRating: (series: AnimeSeries, score: number) => Promise<void>;
   onDeleteRating: (series: AnimeSeries) => Promise<void>;
+  onUpdateWatchStatus: (series: AnimeSeries, status: WatchStatus) => void;
+  onIncrementEpisode: (series: AnimeSeries, delta?: number) => void;
+  onSaveLocalReview: (
+    series: AnimeSeries,
+    score: number,
+    headline: string,
+    body: string
+  ) => void;
+  onToggleReminder: (params: {
+    series: AnimeSeries;
+    episode: number;
+    airingAt: number;
+  }) => void;
+  onShareAnimeCard: (series: AnimeSeries) => void;
   onRequireAuth: (message: string) => void;
   onSelectRelatedAnime: (relation: AniListRelationItem) => void;
   onSelectRecommendation: (rec: AnimeRecommendationItem) => void;
@@ -171,9 +199,16 @@ export function AnimeDetailPage({
   user,
   isInWatchlist,
   userRating,
+  trackerEntry,
+  reminders,
   onToggleWatchlist,
   onSaveRating,
   onDeleteRating,
+  onUpdateWatchStatus,
+  onIncrementEpisode,
+  onSaveLocalReview,
+  onToggleReminder,
+  onShareAnimeCard,
   onRequireAuth,
   onSelectRelatedAnime,
   onSelectRecommendation,
@@ -190,6 +225,10 @@ export function AnimeDetailPage({
   const [mangaCoverUrl, setMangaCoverUrl] = useState<string | undefined>(series.mangaCoverUrl);
   const [relations, setRelations] = useState<AniListRelationItem[]>(series.relations || []);
   const [platforms, setPlatforms] = useState<StreamingPlatform[]>(series.platforms || []);
+  const [externalStreamingLinks, setExternalStreamingLinks] = useState<ExternalStreamingLink[]>(
+    series.externalStreamingLinks || []
+  );
+  const [hideFillerEpisodes, setHideFillerEpisodes] = useState(false);
   const [trailerYoutubeId, setTrailerYoutubeId] = useState<string | undefined>(
     () => getVerifiedSpanishTrailerSync(series)?.youtubeId || series.trailerYoutubeId
   );
@@ -259,6 +298,7 @@ export function AnimeDetailPage({
     setMangaCoverUrl(series.mangaCoverUrl);
     setRelations(series.relations || []);
     setPlatforms(series.platforms || []);
+    setExternalStreamingLinks(series.externalStreamingLinks || []);
     setTrailerYoutubeId(syncSpanish?.youtubeId || series.trailerYoutubeId);
     setTrailerIsSpanish(Boolean(syncSpanish));
     setTrailerChannelName(syncSpanish?.channelName);
@@ -286,7 +326,15 @@ export function AnimeDetailPage({
     setContributionOpen(false);
     setContributionFeedback(null);
     setContributionError(null);
-  }, [series.id, series.mangaCoverUrl, series.relations, series.platforms, series.trailerYoutubeId, userRating]);
+  }, [
+    series.id,
+    series.mangaCoverUrl,
+    series.relations,
+    series.platforms,
+    series.externalStreamingLinks,
+    series.trailerYoutubeId,
+    userRating,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -305,6 +353,9 @@ export function AnimeDetailPage({
       if (!controller.signal.aborted) {
         if (details.relations.length > 0) setRelations(details.relations);
         if (details.platforms.length > 0) setPlatforms(details.platforms);
+        if (details.externalStreamingLinks.length > 0) {
+          setExternalStreamingLinks(details.externalStreamingLinks);
+        }
         if (details.trailerYoutubeId) setTrailerYoutubeId(details.trailerYoutubeId);
         setTrailerIsSpanish(details.trailerIsSpanish);
         setTrailerChannelName(details.trailerChannelName);
@@ -335,13 +386,33 @@ export function AnimeDetailPage({
       ? `https://i.ytimg.com/vi/${validTrailerId}/hqdefault.jpg`
       : bannerImg;
 
-  const chronologicalRelations = relations.filter(
-    (r) =>
-      r.type === 'ANIME' &&
-      (r.relationType === 'PREQUEL' ||
-        r.relationType === 'SEQUEL' ||
-        r.relationType === 'PARENT' ||
-        r.relationType === 'SIDE_STORY')
+  const chronologicalRelations = useMemo(() => {
+    const priority: Record<AniListRelationItem['relationType'], number> = {
+      PREQUEL: 1,
+      PARENT: 2,
+      SEQUEL: 3,
+      SIDE_STORY: 4,
+      ADAPTATION: 5,
+      OTHER: 6,
+    };
+    return relations
+      .filter(
+        (r) =>
+          r.type === 'ANIME' &&
+          (r.relationType === 'PREQUEL' ||
+            r.relationType === 'SEQUEL' ||
+            r.relationType === 'PARENT' ||
+            r.relationType === 'SIDE_STORY')
+      )
+      .sort((a, b) => (priority[a.relationType] || 9) - (priority[b.relationType] || 9));
+  }, [relations]);
+
+  const confirmedSequel = useMemo(
+    () =>
+      relations.find(
+        (r) => r.type === 'ANIME' && r.relationType === 'SEQUEL' && r.status === 'NOT_YET_RELEASED'
+      ) || null,
+    [relations]
   );
 
   const mangaAdaptation = relations.find(
@@ -438,10 +509,6 @@ export function AnimeDetailPage({
 
   const handleWatchlistClick = async () => {
     setImdbError(null);
-    if (!user) {
-      onRequireAuth('Inicia sesión para guardar este anime en Tu lista de seguimiento.');
-      return;
-    }
     setSavingWatchlist(true);
     try {
       await onToggleWatchlist(series);
@@ -458,10 +525,6 @@ export function AnimeDetailPage({
 
   const handleSelectStar = async (score: number) => {
     setImdbError(null);
-    if (!user) {
-      onRequireAuth('Inicia sesión para guardar tu valoración de 1 a 10 estrellas.');
-      return;
-    }
     setSavingRating(true);
     try {
       await onSaveRating(series, score);
@@ -476,7 +539,6 @@ export function AnimeDetailPage({
   };
 
   const handleClearRating = async () => {
-    if (!user) return;
     setImdbError(null);
     setSavingRating(true);
     try {
@@ -677,19 +739,7 @@ export function AnimeDetailPage({
             </div>
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              {!user ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRequireAuth(
-                      'Inicia sesión para guardar tu calificación de 1 a 10 estrellas.'
-                    )
-                  }
-                  className="font-semibold text-[#C084FC] underline underline-offset-4 hover:text-white"
-                >
-                  Inicia sesión para guardar tu voto en tu cuenta
-                </button>
-              ) : userRating !== null ? (
+              {userRating !== null ? (
                 <button
                   type="button"
                   disabled={savingRating}
@@ -700,7 +750,9 @@ export function AnimeDetailPage({
                 </button>
               ) : (
                 <span className="text-zinc-400">
-                  Tu calificación activa recomendaciones personalizadas en el inicio.
+                  {user
+                    ? 'Tu calificación activa recomendaciones personalizadas en el inicio.'
+                    : 'Se guarda automáticamente en este dispositivo y personaliza tus recomendaciones.'}
                 </span>
               )}
             </div>
@@ -907,12 +959,186 @@ export function AnimeDetailPage({
 
           <PlatformBadges
             platforms={platforms}
+            externalLinks={externalStreamingLinks}
             loading={loadingDetails}
             titleLabel="TRANSMISIÓN"
             seasonsSummary={seasonsSummary}
             variant="inline"
           />
         </section>
+
+        {/* Barra de Seguimiento Personal, Recordatorio de Episodio y Compartir */}
+        {(() => {
+          const totalEp = trackerEntry?.totalEpisodes ?? series.mangaBridge.totalEpisodes ?? null;
+          const watched = trackerEntry?.episodesWatched ?? 0;
+          const remaining = totalEp ? Math.max(0, totalEp - watched) : null;
+          const progressPct = totalEp && totalEp > 0 ? Math.min(100, Math.round((watched / totalEp) * 100)) : 0;
+          const nextEp = series.nextAiringEpisode;
+          const reminderKey = nextEp
+            ? `${series.aniListId || series.animeMalId}-ep${nextEp.episode}`
+            : null;
+          const hasReminder = reminderKey
+            ? reminders.some((r) => r.key === reminderKey)
+            : false;
+
+          return (
+            <section
+              aria-label="Seguimiento personal y recordatorios"
+              className="relative z-20 mt-4 flex flex-col gap-3 rounded-xl border border-[#27272A] bg-[#141519] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                <label className="sr-only" htmlFor="detail-watch-status">
+                  Estado de seguimiento
+                </label>
+                <select
+                  id="detail-watch-status"
+                  value={trackerEntry?.status || ''}
+                  onChange={(e) => {
+                    const val = e.target.value as WatchStatus | '';
+                    if (val) onUpdateWatchStatus(series, val);
+                  }}
+                  className="h-9 rounded-lg border border-zinc-700 bg-[#08080A] px-2.5 text-xs font-semibold text-white focus:border-[#9333EA] focus:outline-none"
+                >
+                  <option value="">+ Estado de seguimiento...</option>
+                  {(Object.keys(WATCH_STATUS_META) as WatchStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {WATCH_STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#08080A] px-2 py-1">
+                  <button
+                    type="button"
+                    onClick={() => onIncrementEpisode(series, -1)}
+                    disabled={watched <= 0}
+                    aria-label="Restar un episodio visto"
+                    className="flex h-7 w-7 items-center justify-center rounded bg-[#141519] text-zinc-300 hover:text-white disabled:opacity-35"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="px-1.5 font-mono text-xs font-bold text-white tabular-nums">
+                    Ep. {watched}
+                    {totalEp ? ` / ${totalEp}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onIncrementEpisode(series, 1)}
+                    disabled={Boolean(totalEp && watched >= totalEp)}
+                    className="inline-flex h-7 items-center gap-1 rounded bg-[#7C3AED] px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#9333EA] disabled:opacity-40"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Siguiente ep.</span>
+                  </button>
+                </div>
+
+                {totalEp !== null && (
+                  <div className="flex items-center gap-2 text-[11px] text-zinc-400 tabular-nums">
+                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className="h-full bg-[#9333EA] transition-all"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <span>
+                      {remaining === 0 ? 'Al día' : `Faltan ${remaining}`}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {nextEp?.airingAt && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onToggleReminder({
+                          series,
+                          episode: nextEp.episode,
+                          airingAt: nextEp.airingAt,
+                        })
+                      }
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        hasReminder
+                          ? 'border-[#9333EA] bg-[#7C3AED]/20 text-[#E9D5FF]'
+                          : 'border-[#27272A] bg-[#08080A] text-zinc-200 hover:border-[#9333EA] hover:text-white'
+                      }`}
+                    >
+                      {hasReminder ? (
+                        <BellRing className="h-3.5 w-3.5 text-[#C084FC]" />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5" />
+                      )}
+                      <span>{hasReminder ? 'Aviso activo' : 'Avisarme'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadEpisodeIcs({
+                          title: series.title,
+                          episode: nextEp.episode,
+                          airingAt: nextEp.airingAt,
+                          durationMinutes: technicalInfo?.durationMinutes,
+                          detailUrl: window.location.href,
+                        })
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#08080A] px-2.5 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white whitespace-nowrap"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Añadir al calendario (.ics)</span>
+                    </button>
+
+                    <a
+                      href={buildGoogleCalendarUrl({
+                        title: series.title,
+                        episode: nextEp.episode,
+                        airingAt: nextEp.airingAt,
+                        durationMinutes: technicalInfo?.durationMinutes,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#27272A] bg-[#08080A] px-2.5 text-xs font-semibold text-zinc-300 transition-colors hover:border-[#9333EA] hover:text-white whitespace-nowrap"
+                    >
+                      <span>Google Cal</span>
+                      <ExternalLink className="h-3 w-3 opacity-75" />
+                    </a>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onShareAnimeCard(series)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#08080A] px-3 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#9333EA] hover:text-white whitespace-nowrap"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#C084FC]" />
+                  <span>Compartir ficha</span>
+                </button>
+              </div>
+            </section>
+          );
+        })()}
+
+        {/* Alerta de Secuela Confirmada */}
+        {confirmedSequel && (
+          <div className="relative z-20 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+              <BellRing className="h-4 w-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-emerald-200">
+                ¡Secuela confirmada!:
+              </span>
+              <span className="text-white font-medium">{confirmedSequel.title}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectRelatedAnime(confirmedSequel)}
+              className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 border border-emerald-500/40 hover:bg-emerald-500/30"
+            >
+              Ver secuela →
+            </button>
+          </div>
+        )}
 
         {/* Cuerpo estilo IMDb debajo del Hero Compacto: 68% Columna Principal + 32% Barra Lateral */}
         <div className="relative z-20 mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
@@ -1212,7 +1438,7 @@ export function AnimeDetailPage({
                 </div>
               )}
 
-              {/* Guía de Relleno + Botón Tenkai Vault */}
+              {/* Guía de Relleno + Interruptor Ocultar relleno */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
                   <div className="mb-2 flex items-center justify-between font-mono text-xs font-semibold tabular-nums">
@@ -1235,13 +1461,41 @@ export function AnimeDetailPage({
                       />
                     )}
                   </div>
+                  <p className="mt-2.5 text-xs text-zinc-300">
+                    <strong className="text-white">Qué episodios ver:</strong>{' '}
+                    {series.fillerGuide.skippableEpisodes.length === 0
+                      ? series.mangaBridge.totalEpisodes
+                        ? `Todos (Ep. 1 al ${series.mangaBridge.totalEpisodes}), 100% historia principal.`
+                        : 'Todos los emitidos son historia principal imprescindible.'
+                      : `Ve los episodios canónicos (${series.fillerGuide.canonPercentage}%) y salta los ${series.fillerGuide.skippableEpisodes.length} bloques marcados abajo.`}
+                  </p>
                 </div>
 
                 <div className="rounded-xl border border-[#27272A] bg-[#141519] p-4">
-                  <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
-                    Episodios saltables (relleno)
-                  </p>
-                  {series.fillerGuide.skippableEpisodes.length === 0 ? (
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium text-zinc-400">
+                      Episodios saltables (relleno)
+                    </p>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={hideFillerEpisodes}
+                      onClick={() => setHideFillerEpisodes((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                        hideFillerEpisodes
+                          ? 'border-[#9333EA] bg-[#7C3AED]/20 text-[#E9D5FF]'
+                          : 'border-zinc-700 bg-[#08080A] text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {hideFillerEpisodes ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      <span>Ocultar relleno</span>
+                    </button>
+                  </div>
+                  {hideFillerEpisodes ? (
+                    <p className="font-mono text-xs font-semibold text-[#C084FC]">
+                      Relleno oculto · Solo viendo ruta imprescindible ({series.fillerGuide.canonPercentage}% canon)
+                    </p>
+                  ) : series.fillerGuide.skippableEpisodes.length === 0 ? (
                     <p className="font-mono text-xs sm:text-sm font-semibold text-emerald-400">
                       0 episodios de relleno · Canon 100%
                     </p>
@@ -1432,9 +1686,16 @@ export function AnimeDetailPage({
 
                 {/* Orden cronológico de temporadas / películas */}
                 <div className="border-t border-zinc-800 pt-4 space-y-3">
-                  <p className="text-xs font-semibold text-zinc-300">
-                    Orden cronológico de temporadas y películas
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-300">
+                      Guía de orden de visualización (precuelas, secuelas, OVAs y spin-offs)
+                    </p>
+                    <div className="flex items-center gap-2 text-[10px] font-semibold">
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">Imprescindible</span>
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">Opcional</span>
+                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-400">Saltable</span>
+                    </div>
+                  </div>
                   {chronologicalRelations.length === 0 ? (
                     <p className="text-xs text-zinc-400">
                       {loadingDetails
@@ -1443,31 +1704,58 @@ export function AnimeDetailPage({
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {chronologicalRelations.map((rel) => (
-                        <button
-                          key={`${rel.relationType}-${rel.id}`}
-                          type="button"
-                          onClick={() => onSelectRelatedAnime(rel)}
-                          className="group flex items-center gap-3 rounded-xl border border-zinc-800 bg-[#08080A] p-2.5 text-left transition-colors hover:border-[#9333EA]/70 hover:bg-[#191822]"
-                        >
-                          <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
-                            <CoverImage
-                              src={rel.coverUrl}
-                              alt={rel.title}
-                              title={rel.title}
-                              className="h-full w-full"
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
-                              {RELATION_LABEL_ES[rel.relationType]} · {translateFormatToEs(rel.format)}
-                            </span>
-                            <p className="mt-0.5 text-xs font-semibold text-white group-hover:text-[#C084FC] line-clamp-2">
-                              {rel.title}
-                            </p>
-                          </div>
-                        </button>
-                      ))}
+                      {chronologicalRelations.map((rel, relIdx) => {
+                        const isRequired =
+                          rel.relationType === 'PREQUEL' ||
+                          rel.relationType === 'SEQUEL' ||
+                          rel.relationType === 'PARENT';
+                        const isOptional =
+                          !isRequired && /película|movie|ova|especial|special/i.test(rel.format);
+                        const tierLabel = isRequired
+                          ? 'Imprescindible'
+                          : isOptional
+                          ? 'Opcional'
+                          : 'Saltable';
+                        const tierClass = isRequired
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : isOptional
+                          ? 'bg-amber-500/15 text-amber-300'
+                          : 'bg-zinc-800 text-zinc-400';
+
+                        return (
+                          <button
+                            key={`${rel.relationType}-${rel.id}`}
+                            type="button"
+                            onClick={() => onSelectRelatedAnime(rel)}
+                            className="group flex items-center gap-3 rounded-xl border border-zinc-800 bg-[#08080A] p-2.5 text-left transition-colors hover:border-[#9333EA]/70 hover:bg-[#191822]"
+                          >
+                            <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-lg bg-zinc-900">
+                              <CoverImage
+                                src={rel.coverUrl}
+                                alt={rel.title}
+                                title={rel.title}
+                                className="h-full w-full"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[10px] font-bold text-zinc-500">
+                                  #{relIdx + 1}
+                                </span>
+                                <span className="text-[10px] font-bold tracking-wide text-[#C084FC]">
+                                  {RELATION_LABEL_ES[rel.relationType]} · {translateFormatToEs(rel.format)}
+                                </span>
+                                <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${tierClass}`}>
+                                  {tierLabel}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs font-semibold text-white group-hover:text-[#C084FC] line-clamp-2">
+                                {rel.title}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1655,12 +1943,6 @@ export function AnimeDetailPage({
                         <button
                           type="button"
                           onClick={() => {
-                            if (!user) {
-                              onRequireAuth(
-                                'Inicia sesión para calificar esta serie y guardar tu valoración.'
-                              );
-                              return;
-                            }
                             setRatingOpen(true);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
@@ -1672,14 +1954,14 @@ export function AnimeDetailPage({
                         <button
                           type="button"
                           onClick={() => {
-                            if (!user) {
-                              onRequireAuth(
-                                'Inicia sesión para publicar una reseña en Tenkai Radar.'
-                              );
-                              return;
-                            }
                             setReviewError(null);
                             setReviewSuccess(null);
+                            if (trackerEntry?.reviewHeadline && !reviewHeadline) {
+                              setReviewHeadline(trackerEntry.reviewHeadline);
+                            }
+                            if (trackerEntry?.reviewBody && !reviewBody) {
+                              setReviewBody(trackerEntry.reviewBody);
+                            }
                             setReviewFormOpen((prev) => !prev);
                           }}
                           className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#9333EA]"
@@ -1689,6 +1971,29 @@ export function AnimeDetailPage({
                         </button>
                       </div>
                     </div>
+
+                    {trackerEntry?.reviewBody && (
+                      <div className="rounded-xl border border-[#9333EA]/40 bg-[#141519] p-4 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#C084FC]">
+                            Tu reseña personal (guardada en local)
+                          </span>
+                          {trackerEntry.rating && (
+                            <span className="font-mono text-xs font-bold text-amber-400">
+                              ★ {trackerEntry.rating}/10
+                            </span>
+                          )}
+                        </div>
+                        {trackerEntry.reviewHeadline && (
+                          <p className="font-display text-sm font-bold text-white">
+                            {trackerEntry.reviewHeadline}
+                          </p>
+                        )}
+                        <p className="text-xs sm:text-sm text-zinc-300">
+                          {trackerEntry.reviewBody}
+                        </p>
+                      </div>
+                    )}
 
                     {reviewSuccess && (
                       <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
@@ -1701,29 +2006,37 @@ export function AnimeDetailPage({
                       <form
                         onSubmit={async (e) => {
                           e.preventDefault();
-                          if (!user) {
-                            onRequireAuth('Inicia sesión para publicar tu reseña.');
-                            return;
-                          }
                           setReviewError(null);
                           setReviewSuccess(null);
                           setSubmittingReview(true);
                           try {
-                            const created = await submitAnimeReview(user, {
-                              animeId: getSeriesNumericKey(series),
-                              animeTitle: series.title,
-                              rating: reviewScore,
-                              headline: reviewHeadline,
-                              body: reviewBody,
-                              containsSpoilers: reviewHasSpoiler,
-                            });
+                            onSaveLocalReview(
+                              series,
+                              reviewScore,
+                              reviewHeadline,
+                              reviewBody
+                            );
                             await onSaveRating(series, reviewScore).catch(() => {});
-                            setReviews((prev) => [created, ...prev]);
+
+                            if (user) {
+                              const created = await submitAnimeReview(user, {
+                                animeId: getSeriesNumericKey(series),
+                                animeTitle: series.title,
+                                rating: reviewScore,
+                                headline: reviewHeadline,
+                                body: reviewBody,
+                                containsSpoilers: reviewHasSpoiler,
+                              });
+                              setReviews((prev) => [created, ...prev]);
+                              setReviewSuccess('¡Tu reseña se guardó en local y en la comunidad de Tenkai Radar!');
+                            } else {
+                              setReviewSuccess('¡Tu valoración y reseña corta se guardaron en este dispositivo!');
+                            }
+
                             setReviewHeadline('');
                             setReviewBody('');
                             setReviewHasSpoiler(false);
                             setReviewFormOpen(false);
-                            setReviewSuccess('¡Tu reseña se publicó en la comunidad de Tenkai Radar!');
                           } catch (err) {
                             setReviewError(
                               err instanceof Error

@@ -2,12 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   Bookmark,
-  Calendar,
-  ChevronDown,
-  Dices,
   ExternalLink,
-  Eye,
-  EyeOff,
   Flame,
   Home,
   ListOrdered,
@@ -15,18 +10,24 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Monitor,
+  Moon,
   Newspaper,
   Search,
   Star,
+  Sun,
   Vote,
   X,
+  ChevronDown,
 } from 'lucide-react';
 import { CRUNCHYROLL_CATEGORIES, translateGenresToEs } from '../services/anilistApi';
 import { isDemoUser } from '../services/demoAccount';
+import { ThemePreference } from '../services/personalTracking';
 import { TENKAI_VAULT_BASE_URL } from '../data/seriesCatalog';
 import { AnimeSeries, NavFilterMode, ThemeFilter } from '../types/series';
 import { getCountdownFromAiringAt } from '../utils/countdown';
 import { CoverImage } from './CoverImage';
+import { PWAInstallButton } from './PWAControls';
 
 export const CUSTOM_LOGO_URL = './assets/aistudio/logo_Tenkai_Radar_0e83e60c.png';
 
@@ -35,7 +36,6 @@ interface HeaderProps {
   selectedTheme: ThemeFilter | null;
   onSelectNavMode: (mode: NavFilterMode) => void;
   onSelectTheme: (theme: ThemeFilter) => void;
-  onSurpriseMe: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onSubmitSearch: (query: string) => void;
@@ -43,8 +43,10 @@ interface HeaderProps {
   isSearchingLive: boolean;
   nowMs: number;
   onSelectSearchResult: (series: AnimeSeries) => void;
-  spoilerFreeMode: boolean;
-  onToggleSpoilerFree: () => void;
+  themePreference: ThemePreference;
+  onCycleTheme: () => void;
+  followedCount: number;
+  followedAlertsCount?: number;
   user: User | null;
   onOpenAuth: (mode?: 'login' | 'register') => void;
   onSignOut: () => void;
@@ -55,7 +57,6 @@ export function Header({
   selectedTheme,
   onSelectNavMode,
   onSelectTheme,
-  onSurpriseMe,
   searchQuery,
   onSearchChange,
   onSubmitSearch,
@@ -63,8 +64,10 @@ export function Header({
   isSearchingLive,
   nowMs,
   onSelectSearchResult,
-  spoilerFreeMode,
-  onToggleSpoilerFree,
+  themePreference,
+  onCycleTheme,
+  followedCount,
+  followedAlertsCount = 0,
   user,
   onOpenAuth,
   onSignOut,
@@ -94,20 +97,44 @@ export function Header({
         setDesktopSearchFocused(false);
       }
     }
-    function handleEsc(e: KeyboardEvent) {
+    function handleKeydown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setCatalogOpen(false);
         setAccountOpen(false);
         setMobileMenuOpen(false);
         setMobileSearchOpen(false);
         setDesktopSearchFocused(false);
+        return;
+      }
+
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setCatalogOpen(false);
+        setAccountOpen(false);
+        setMobileMenuOpen(false);
+        if (window.innerWidth >= 768 && desktopSearchRef.current) {
+          desktopSearchRef.current.focus();
+          setDesktopSearchFocused(true);
+        } else {
+          setMobileSearchOpen(true);
+        }
       }
     }
     document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
+    document.addEventListener('keydown', handleKeydown);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
+      document.removeEventListener('keydown', handleKeydown);
     };
   }, []);
 
@@ -319,44 +346,41 @@ export function Header({
                         <span>Votaciones</span>
                       </button>
 
-                      <div className="my-2 border-t border-zinc-800/80" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleModeSelect('mi-lista')}
+                        className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                          navMode === 'mi-lista'
+                            ? 'bg-[#23252B] text-white font-semibold'
+                            : 'text-zinc-200 hover:bg-[#23252B]/80 hover:text-white'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Bookmark className="h-4 w-4 text-[#C084FC] shrink-0" />
+                          <span>Mi Lista</span>
+                        </span>
+                        {followedCount > 0 && (
+                          <span className="rounded bg-[#7C3AED]/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#E9D5FF]">
+                            {followedCount}
+                          </span>
+                        )}
+                      </button>
 
                       <button
                         type="button"
                         role="menuitem"
-                        onClick={() => {
-                          closeAllMenus();
-                          onSurpriseMe();
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-zinc-200 transition-colors hover:bg-[#23252B]/80 hover:text-white"
+                        onClick={() => handleModeSelect('mis-valoraciones')}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                          navMode === 'mis-valoraciones'
+                            ? 'bg-[#23252B] text-white font-semibold'
+                            : 'text-zinc-200 hover:bg-[#23252B]/80 hover:text-white'
+                        }`}
                       >
-                        <Dices className="h-4 w-4 text-[#C084FC] shrink-0" />
-                        <span>Sorpréndeme (Al azar)</span>
+                        <Star className="h-4 w-4 text-amber-400 shrink-0" />
+                        <span>Mis Valoraciones</span>
                       </button>
 
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={spoilerFreeMode}
-                        onClick={onToggleSpoilerFree}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-zinc-200 transition-colors hover:bg-[#23252B]/80 hover:text-white"
-                      >
-                        <span className="inline-flex items-center gap-2.5">
-                          {spoilerFreeMode ? (
-                            <EyeOff className="h-4 w-4 text-[#C084FC] shrink-0" />
-                          ) : (
-                            <Eye className="h-4 w-4 text-amber-400 shrink-0" />
-                          )}
-                          <span>Sin Spoilers</span>
-                        </span>
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            spoilerFreeMode ? 'text-[#C084FC]' : 'text-amber-400'
-                          }`}
-                        >
-                          {spoilerFreeMode ? 'Activo' : 'Inactivo'}
-                        </span>
-                      </button>
                     </div>
 
                     {/* Columna derecha: Géneros ordenados */}
@@ -402,7 +426,7 @@ export function Header({
             </a>
           </nav>
 
-          {/* Zona 3: Buscador + Sorpréndeme + Sin Spoilers + Iniciar sesión siempre a la derecha */}
+          {/* Zona 3: Buscador + Mi Lista + Tema + Iniciar sesión siempre a la derecha */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Buscador cómodo integrado en escritorio */}
             <div className="relative hidden md:block w-[185px] lg:w-[200px] xl:w-[245px]">
@@ -428,11 +452,11 @@ export function Header({
                     onSearchChange(e.target.value);
                     setDesktopSearchFocused(true);
                   }}
-                  placeholder="Buscar anime o manga..."
-                  aria-label="Buscar anime en Tenkai Radar"
+                  placeholder="Buscar anime... (/)"
+                  aria-label="Buscar anime en Tenkai Radar (atajo /)"
                   className="w-full bg-transparent text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus:outline-none"
                 />
-                {searchQuery.length > 0 && (
+                {searchQuery.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -444,6 +468,10 @@ export function Header({
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                ) : (
+                  <kbd className="hidden xl:inline-flex h-5 items-center rounded border border-zinc-700 px-1.5 font-mono text-[10px] text-zinc-400">
+                    /
+                  </kbd>
                 )}
               </form>
 
@@ -544,57 +572,59 @@ export function Header({
               {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
             </button>
 
-            {/* Sorpréndeme (Icono al lado de Sin Spoilers / Iniciar sesión) */}
-            <div className="relative group hidden sm:block">
-              <button
-                type="button"
-                onClick={() => {
-                  closeAllMenus();
-                  onSurpriseMe();
-                }}
-                aria-label="Sorpréndeme: abrir un anime popular al azar"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#141519]/85 text-zinc-200 transition-colors hover:border-[#9333EA]/70 hover:bg-[#1B1D24] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA]"
-              >
-                <Dices className="h-4 w-4 text-[#A855F7]" />
-              </button>
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-nowrap"
-              >
-                Sorpréndeme · Anime al azar
-              </span>
-            </div>
+            {/* Acceso rápido a Mi Lista local */}
+            <button
+              type="button"
+              onClick={() => handleModeSelect('mi-lista')}
+              aria-label="Abrir Mi Lista de seguimiento"
+              title="Mi Lista de seguimiento"
+              className={`relative hidden xl:inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                navMode === 'mi-lista'
+                  ? 'border-[#9333EA] bg-[#7C3AED]/20 text-white'
+                  : 'border-white/10 bg-[#141519]/85 text-zinc-200 hover:border-[#9333EA]/70 hover:text-white'
+              }`}
+            >
+              <Bookmark className="h-3.5 w-3.5 text-[#C084FC]" />
+              <span>Mi Lista</span>
+              {followedAlertsCount > 0 && (
+                <span className="rounded bg-emerald-500 px-1 py-0.2 font-mono text-[10px] font-bold text-black">
+                  {followedAlertsCount}
+                </span>
+              )}
+            </button>
 
-            {/* Sin Spoilers (Icono justo al lado de Iniciar sesión) */}
+            {/* Botón Tema Claro / Oscuro / Auto */}
             <div className="relative group hidden sm:block">
               <button
                 type="button"
-                role="switch"
-                aria-checked={spoilerFreeMode}
-                aria-label={
-                  spoilerFreeMode
-                    ? 'Modo Sin Spoilers activado: oculta sinopsis con spoilers'
-                    : 'Modo Sin Spoilers desactivado: muestra sinopsis completas'
-                }
-                onClick={onToggleSpoilerFree}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9333EA] ${
-                  spoilerFreeMode
-                    ? 'border-[#9333EA]/60 bg-[#7C3AED]/15 text-white hover:border-[#9333EA]'
-                    : 'border-amber-500/50 bg-amber-500/10 text-amber-300 hover:border-amber-400'
-                }`}
+                onClick={onCycleTheme}
+                aria-label={`Cambiar tema (actual: ${
+                  themePreference === 'auto'
+                    ? 'Automático'
+                    : themePreference === 'light'
+                    ? 'Claro'
+                    : 'Oscuro'
+                })`}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#141519]/85 text-zinc-200 transition-colors hover:border-[#9333EA]/70 hover:bg-[#1B1D24] hover:text-white"
               >
-                {spoilerFreeMode ? (
-                  <EyeOff className="h-4 w-4 text-[#C084FC]" />
+                {themePreference === 'light' ? (
+                  <Sun className="h-4 w-4 text-amber-400" />
+                ) : themePreference === 'auto' ? (
+                  <Monitor className="h-4 w-4 text-[#C084FC]" />
                 ) : (
-                  <Eye className="h-4 w-4 text-amber-400" />
+                  <Moon className="h-4 w-4 text-zinc-200" />
                 )}
               </button>
               <span
                 role="tooltip"
-                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 whitespace-nowrap"
+                className="pointer-events-none absolute left-1/2 top-[calc(100%+9px)] z-50 -translate-x-1/2 translate-y-1 rounded-lg border border-zinc-700/80 bg-[#141519] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-xl shadow-black/80 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 whitespace-nowrap"
               >
-                {spoilerFreeMode ? 'Sin Spoilers · Activado' : 'Sin Spoilers · Desactivado'}
+                Tema: {themePreference === 'auto' ? 'Auto' : themePreference === 'light' ? 'Claro' : 'Oscuro'}
               </span>
+            </div>
+
+            <div className="hidden xl:block">
+              <PWAInstallButton compact />
             </div>
 
             {/* Menú hamburguesa en móvil y tablet (antes del botón de Iniciar sesión) */}
@@ -677,26 +707,6 @@ export function Header({
                     >
                       <Star className="h-4 w-4 text-amber-400" />
                       <span>Mis Valoraciones</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={spoilerFreeMode}
-                      onClick={onToggleSpoilerFree}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-zinc-200 transition-colors hover:bg-[#23252B] hover:text-white"
-                    >
-                      <span className="inline-flex items-center gap-2.5">
-                        {spoilerFreeMode ? (
-                          <EyeOff className="h-4 w-4 text-[#C084FC]" />
-                        ) : (
-                          <Eye className="h-4 w-4 text-amber-400" />
-                        )}
-                        <span>Sin Spoilers</span>
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#C084FC]">
-                        {spoilerFreeMode ? 'Sí' : 'No'}
-                      </span>
                     </button>
 
                     <div className="my-1 border-t border-zinc-800" />
@@ -898,6 +908,20 @@ export function Header({
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleModeSelect('mi-lista')}
+                    className="min-h-[44px] rounded-lg bg-[#23252B]/70 px-3 text-left text-sm font-semibold text-[#C084FC] hover:bg-[#23252B]"
+                  >
+                    Mi Lista {followedCount > 0 ? `(${followedCount})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeSelect('mis-valoraciones')}
+                    className="min-h-[44px] rounded-lg bg-[#23252B]/70 px-3 text-left text-sm font-medium text-amber-300 hover:bg-[#23252B]"
+                  >
+                    Mis Valoraciones
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleModeSelect('votaciones')}
                     className="col-span-2 flex min-h-[44px] items-center gap-2 rounded-lg border border-[#7C3AED]/40 bg-[#7C3AED]/15 px-3 text-left text-sm font-semibold text-[#E9D5FF] hover:bg-[#7C3AED] hover:text-white"
                   >
@@ -907,37 +931,24 @@ export function Header({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4">
+              <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-4">
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={spoilerFreeMode}
-                  onClick={onToggleSpoilerFree}
-                  className={`flex min-h-[44px] items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold ${
-                    spoilerFreeMode
-                      ? 'border-[#9333EA] bg-[#7C3AED]/20 text-white'
-                      : 'border-amber-500/60 bg-amber-500/10 text-amber-300'
-                  }`}
+                  onClick={onCycleTheme}
+                  className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-[#23252B] px-3 text-xs font-semibold text-white"
                 >
-                  {spoilerFreeMode ? (
-                    <EyeOff className="h-4 w-4 text-[#C084FC]" />
+                  {themePreference === 'light' ? (
+                    <Sun className="h-4 w-4 text-amber-400" />
+                  ) : themePreference === 'auto' ? (
+                    <Monitor className="h-4 w-4 text-[#C084FC]" />
                   ) : (
-                    <Eye className="h-4 w-4 text-amber-400" />
+                    <Moon className="h-4 w-4" />
                   )}
-                  <span>Sin Spoilers</span>
+                  <span>
+                    Tema: {themePreference === 'auto' ? 'Auto' : themePreference === 'light' ? 'Claro' : 'Oscuro'}
+                  </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onSurpriseMe();
-                  }}
-                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-[#23252B] px-3 text-xs font-semibold text-white"
-                >
-                  <Dices className="h-4 w-4 text-[#A855F7]" />
-                  <span>Sorpréndeme</span>
-                </button>
+                <PWAInstallButton />
               </div>
 
               <div className="border-t border-zinc-800 pt-4">
